@@ -71,6 +71,11 @@ export default function ProductionMatrix({
                 {speakers.available.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </optgroup>}
             </select>
+            {wav.speakerManual ? <small className="speaker-mode">手動</small> :
+              wav.speakerId ? <small className="speaker-mode automatic">自動</small> :
+              <button type="button" className="speaker-pin" disabled={disabled}
+                aria-label={"キャラなしに固定: " + wav.id} title="この行を話者判定の対象から外す"
+                onClick={() => speakers.assign(wav.id, null)}>固定</button>}
             {!project.characters.length && !speakers.available.length &&
               <small>キャラクター画面でPSDと既定プリセットを設定してください</small>}
         </td>

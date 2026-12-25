@@ -1,14 +1,13 @@
-import { validateOutputName } from "./nameTemplate";
+import { addLibraryCharacter, assertCurrentLibrary, inferSpeakers, unassigned } from "./productionSpeakers";
 import { useRef, useState } from "react";
 import ProductionLibrary, { useProductionLibrary } from "./ProductionLibrary";
-import { profileFromDraft, verifyProfile } from "./characterLibrary";
-import { CHARACTER_DRAFT_CATALOG_KEY, type CatalogSnapshot } from "./characterDraftCatalog";
+import type { CatalogSnapshot } from "./characterDraftCatalog";
 import NativeFilePicker from "./NativeFilePicker";
 import ProductionCharacterNameField from "./ProductionCharacterNameField";
 import ProductionProjectFiles from "./ProductionProjectFiles";
 import ProductionWavEditor from "./ProductionWavEditor";
 import {
-  addProductionCharacter, addProductionWavs, checkedProductionEdit,
+  addProductionWavs, checkedProductionEdit,
   initialProductionProject, removeProductionCharacter,
 } from "./multiProjectEditing";
 import type { NextProjectFile } from "./multiProjectFile";
@@ -86,6 +85,22 @@ export default function ProductionWorkspace({
     }
   }
 
+  const pendingSpeakers = project.wavs.filter(unassigned);
+
+  async function applySpeakers(next: NextProjectFile, targets: NextProjectFile["wavs"], prefix: string) {
+    const result = await inferSpeakers(next, library.snapshot, targets);
+    setProject(result.project);
+    setStatus(prefix + `話者を${result.count}件自動設定しました。`);
+    if (result.failures.length) setError("一部のキャラを追加できませんでした。" + result.failures.join("　"));
+  }
+
+  async function fillSpeakers() {
+    if (!begin()) return;
+    try { await applySpeakers(project, pendingSpeakers, ""); }
+    catch (failure) { setError(reason(failure)); }
+    finally { lock(false); }
+  }
+
   async function addWavs(paths: string[], fromFinder = false): Promise<boolean> {
     // From Finder, beginPicker already acquired the lock before /pick.
     if (fromFinder ? !isCurrentPicker() : !begin()) return false;
@@ -104,10 +119,9 @@ export default function ProductionWorkspace({
         });
       }
       checking = "";
-      setProject(addProductionWavs(project, entries));
+      await applySpeakers(addProductionWavs(project, entries), entries,
+        paths.length === 1 ? "WAVを登録しました。" : `WAVを${paths.length}件登録しました。`);
       setWavPath("");
-      setStatus(paths.length === 1 ? "WAVを登録しました。話者欄でキャラを選べます。" :
-        `WAVを${paths.length}件登録しました。`);
       return true;
     } catch (failure) {
       setStatus("");
@@ -133,21 +147,8 @@ export default function ProductionWorkspace({
     if (!begin()) return;
     try {
       let next = project;
-      for (const id of ids) {
-        const group = snapshot.catalog.groups.find(g => g.id === id);
-        if (!group) throw new Error("キャラが見つかりません");
-        try { validateOutputName(group.name); }
-        catch (failure) {
-          throw new Error(`「${group.name}」は制作に使用できません。「キャラクター」の「キャラ名変更」で変更してください。${reason(failure)}`);
-        }
-        const profile = profileFromDraft(group);
-        try { await verifyProfile(profile); }
-        catch (failure) { throw new Error(`「${group.name}」: ${reason(failure)}`); }
-        next = addProductionCharacter(next, id, group.name, profile);
-      }
-      if (localStorage.getItem(CHARACTER_DRAFT_CATALOG_KEY) !== snapshot.raw) {
-        throw new Error("照合中にキャラ設定が更新されました。もう一度選択してください。");
-      }
+      for (const id of ids) next = await addLibraryCharacter(next, snapshot, id);
+      assertCurrentLibrary(snapshot);
       if (wavId) next = checkedProductionEdit(withSpeaker(next, wavId, ids[0]));
       setProject(next);
       setStatus(`${ids.length}人のキャラを追加しました。`);
@@ -271,6 +272,10 @@ export default function ProductionWorkspace({
         onSelected={(path) => addWavs([path], true)}
         onSelectedMany={paths => addWavs(paths, true)}
         onApply={() => { void addWavs([wavPath]); }} applyLabel="WAVを登録" />
+      {!!pendingSpeakers.length && <button type="button" disabled={busy}
+        title="手動指定した行は変更しません" onClick={() => void fillSpeakers()}>
+        未割り当ての話者を判定（{pendingSpeakers.length}件）
+      </button>}
     </section>
     <ProductionWavEditor speakers={{ available: library.available, assign }} active={active} key={projectEpoch.current} project={project} disabled={busy}
       onSelectWav={id => {

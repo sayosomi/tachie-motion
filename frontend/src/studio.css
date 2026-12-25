@@ -102,7 +102,7 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 .matrix th { position:sticky; top:0; background:var(--overlay); color:var(--rose) }
 .matrix td:first-child button,.matrix select,.matrix th { max-width:210px; overflow:hidden; text-overflow:ellipsis }
 .matrix td:first-child button { background:none; border:none; color:var(--foam); font-weight:700 }
-.matrix select { min-width:110px }
+.matrix select { min-width:110px; width:auto }
 .matrix .speaker select { border-color:var(--foam) }
 .matrix td:nth-last-child(2) input[inputmode] { width:55px; padding:7px }
 .matrix td:last-child button,.matrix td:nth-last-child(2) button { padding:6px; margin-left:4px }
@@ -156,3 +156,6 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
   background:#191724e0; border:2px dashed var(--foam); border-radius:16px; color:var(--foam);
   font-weight:700; font-size:clamp(16px,3vw,32px);
 }
+.matrix .speaker-mode,.matrix .speaker-pin { margin-left:6px; font-size:11px }
+.matrix .speaker-mode.automatic { color:var(--foam) }
+.matrix .speaker-pin { padding:4px 6px; color:var(--subtle) }
