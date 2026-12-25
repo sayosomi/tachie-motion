@@ -29,6 +29,7 @@ async function configure(page: Page) {
   await createGroup(page, "準備中");
   await selectGroup(page, "ぼぶ");
   await expect(page.locator("[data-preset-id]")).toHaveCount(2);
+  await page.locator(".character-profile-actions summary").click();
   await page.getByRole("button", { name: "全キャラを保存" }).click();
   await expect(page.locator(".character-profile-actions")).toContainText("3人分");
   const writes = await page.evaluate(() => (window as Window & { writes: string[] }).writes);
@@ -56,7 +57,7 @@ test("one library restores every group, order, selection and stable IDs in anoth
     await other.reload();
     await selectGroup(other, "あんこ");
     await expect(other.getByText("あんこ笑顔", { exact: true })).toBeVisible();
-    await other.getByRole("button", { name: "制作（試作）" }).click();
+    await other.getByRole("button", { name: "制作", exact: true }).click();
     await expect(other.locator("#production-character-input")).toHaveCount(0);
     await other.getByLabel("登録済みキャラ").selectOption(saved.groups[1].id);
     await other.getByRole("button", { name: "選択したキャラを追加" }).click();
@@ -78,7 +79,7 @@ test("bad second PSD prevents partial replacement and partial production additio
   await openLibrary(page, file);
   await expect(page.getByRole("alert")).toContainText("ぼぶ");
   expect(await catalog(page)).toEqual(before);
-  await page.getByRole("button", { name: "制作（試作）" }).click();
+  await page.getByRole("button", { name: "制作", exact: true }).click();
   await page.getByRole("button", { name: "全員を追加" }).click();
   await expect(page.getByRole("alert")).toContainText("ぼぶ");
   await expect(page.locator("[data-production-character]")).toHaveCount(0);
@@ -118,6 +119,7 @@ test("initial save registers the unnamed PSD once and reuses its ID after reload
   await loadPsd(page, aPath);
   const save = async () => {
     await expect(page.locator("[data-preset-id]")).toHaveCount(1);
+    await page.locator(".character-profile-actions summary").click();
     await page.getByRole("button", { name: "全キャラを保存" }).click();
     await expect(page.locator(".profile-status")).toContainText("JSONを保存しました");
     return page.evaluate(() => JSON.parse(sessionStorage.getItem("saved")!).characters[0]);
@@ -126,7 +128,7 @@ test("initial save registers the unnamed PSD once and reuses its ID after reload
   expect((await catalog(page)).selectedId).toBe(entry.id);
   await page.reload();
   expect(await save()).toEqual(entry);
-  await page.getByRole("button", { name: "制作（試作）" }).click();
+  await page.getByRole("button", { name: "制作", exact: true }).click();
   await expect(page.getByLabel("登録済みキャラ")).toHaveValue(entry.id);
 });
 
@@ -137,6 +139,7 @@ test("valid shuffled visibility rows retain PSD order across import, save and pr
   page.once("dialog", d => d.accept());
   await openLibrary(page, file);
   await expect(page.locator(".profile-status")).toContainText("全キャラ設定を読み込みました");
+  await page.locator(".character-profile-actions summary").click();
   await page.getByRole("button", { name: "全キャラを保存" }).click();
   await expect(page.locator(".profile-status")).toContainText("JSONを保存しました");
   const saved = await page.evaluate(() => JSON.parse((window as any).writes.at(-1)));
@@ -146,7 +149,7 @@ test("valid shuffled visibility rows retain PSD order across import, save and pr
   page.once("dialog", d => d.accept());
   await openLibrary(page, saved);
   await expect(page.locator(".profile-status")).toContainText("全キャラ設定を読み込みました");
-  await page.getByRole("button", { name: "制作（試作）" }).click();
+  await page.getByRole("button", { name: "制作", exact: true }).click();
   await page.getByRole("button", { name: "全員を追加" }).click();
   await expect(page.locator("[data-production-character]")).toHaveCount(2);
 });

@@ -45,6 +45,7 @@ These decisions are carried from product planning. Changes require an explicit p
 | D35 | **2026-11-24利用者承認、Issue #67 / #77 / #78**：新制作v5はFPS初期30、基本セリフ間隔初期1秒、書き出し解像度「原寸／1/2／1/4」（初期原寸）を共有し、MOVと待機PNGの双方に同倍率を使用。出力先は書き出し時に指定しv5制作JSONには固定保存しない。冒頭と各WAV後（最終が末尾）の間隔は個別秒数overrideがnullなら基本値に連動、個別設定とキャラ別待機プリセットはWAV安定IDで保持。話者手動指定は後続の自動判定から保護する。口パク手動指定は聞き手中も保持し、実効noneのみ適用して、話者へ戻れば復元する。autoなら有効LABでaiueo、他はopen。D33の「変更ごとの別FPSや秒数なし」はWAV内部の変更点の意味であり、**WAV間の区間秒数overrideを禁止するものではない**。UI導線は#77、一覧ソート・一括変更は#78、LAB・本番MOV/OTIOは後続Issue。 |
 | D36 | **Issue #68 / #72 / #77 の実装方針**：キャラ削除は対象名とプリセット数の確認後、ブラウザ内の対象グループだけに適用する。保存済みファイルの走査、制作スナップショットの変更、旧形式の移行処理は行わない。制作v5のプリセット所属検証は #72 の書き出しAPIで実装し、単独の検証APIと判定を重複させない。制作画面の表示簡略化は #77 でプリセット選択の移設と同時に行い、選択手段の空白期間を作らない。 |
 | D37 | **#68 利用者承認**：全員分の再利用設定を `tachie-motion-character-library` v1にまとめる。個別ファイルの入出力は廃止。内部では検証済みのCharacterProfile v2をキャラ単位のデータとして使い、制作v5の形式は変更しない。制作ではブラウザ登録済みの設定を直接選択し、追加時点で固定する。 |
+| D38 | **利用者承認**　旧「セリフ」画面を削除する。D34の暫定併存を終了し、Webの編集はキャラクターと制作v5に集約する。旧ファイルを変更しない。制作v5の書き出しは別途実装する。 |
 
 ## Unresolved decisions / validation
 
@@ -59,6 +60,6 @@ These decisions are carried from product planning. Changes require an explicit p
 - Default output pixel scaling, future preset migration rules, and schema-version changes beyond the approved project JSON v4.
 
 
-- **Issue #67（2026-11-23、D34で決定済み）**：共通WAV・複数キャラ制作JSONはv5のみ。旧v4の読み込み・自動変換・手動変換は提供せず、互換性を保持する必要はない。現在の「セリフ」v4経路は既存書き出し機能を維持するため当面残るが、新v5制作の互換契約ではない。旧ユーザーデータを勝手に書き換えず、機能置換時には従来のMOV名・出力先・競合選択など必要な現行機能を個別に検討する。Mac実PSD/WAV・Finder Humanは未実施。
+- **Issue #67（2026-11-23、D34で決定済み）**：共通WAV・複数キャラ制作JSONはv5のみ。旧v4の読み込み・自動変換・手動変換は提供せず、互換性を保持する必要はない。D38で旧画面の併存を終了。旧ユーザーデータを勝手に書き換えず、機能置換時には従来のMOV名・出力先・競合選択など必要な現行機能を個別に検討する。Mac実PSD/WAV・Finder Humanは未実施。
 
 Do not silently resolve any of these as if already user-approved.

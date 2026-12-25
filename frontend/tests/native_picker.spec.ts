@@ -7,7 +7,7 @@ const layers = [
   { path: "0/0", name: "mouth", kind: "pixel", visible: true, effective_visible: true, bbox: [2,2,8,8] },
 ];
 
-test("Finder-first picker selects PSD/WAV/output folder without direct path typing", async ({ page }) => {
+test("Finder-first picker selects PSD without direct path typing", async ({ page }) => {
   const picked: Array<{ kind: string; initial_dir?: string }> = [];
   await page.route("http://127.0.0.1:8766/health", (route) => route.fulfill({
     status: 200,
@@ -53,41 +53,6 @@ test("Finder-first picker selects PSD/WAV/output folder without direct path typi
   await page.getByRole("button", { name: "Finderで選ぶ" }).click();
   await expect(page.getByText("キャンバス 64 × 64 px")).toBeVisible();
   expect(psdPaths).toEqual(["/Volumes/立ち絵素材/あんこもん だんもん.psd"]);
-
-  await page.getByRole("button", { name: "セリフ", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Finderで選ぶ" })).toBeEnabled();
-  await page.getByRole("button", { name: "Finderで選ぶ" }).click();
-  await expect(page.locator(".utterance-item").first()).toContainText("1.00秒 ／ 1000Hz");
-  await page.getByRole("button", { name: "フォルダを選ぶ" }).click();
-  await expect(page.getByText("Movies", { exact: true })).toBeVisible();
-  expect(picked).toEqual([
-    { kind: "psd" },
-    { kind: "wav" },
-    { kind: "output_dir" },
-  ]);
-  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.picker-dir.v1.psd")))
-    .toBe("/Volumes/立ち絵素材");
-  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.picker-dir.v1.wav")))
-    .toBe("/Volumes/合成音声");
-  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.picker-dir.v1.output_dir")))
-    .toBe("/Users/testing/Movies");
-
-  await page.getByRole("button", { name: "Finderで選ぶ" }).click();
-  await expect.poll(() => picked[3]).toEqual({ kind: "wav", initial_dir: "/Volumes/合成音声" });
-  await expect(page.getByRole("button", { name: "Finderで選ぶ" })).toBeEnabled();
-  await page.reload();
-  await expect(page.getByRole("button", { name: "Finderで選ぶ" })).toBeEnabled();
-  // Recovery has unsaved presets, so reselecting the same PSD asks before replacing.
-  // Dismiss deliberately rather than leaving a browser dialog during teardown.
-  await Promise.all([
-    page.waitForEvent("dialog").then(async (dialog) => {
-      expect(dialog.message()).toContain("保存済みのプリセットを破棄");
-      await dialog.dismiss();
-    }),
-    page.getByRole("button", { name: "Finderで選ぶ" }).click(),
-  ]);
-  await expect(page.getByRole("button", { name: "詳細を編集" })).toBeVisible();
-  expect(picked.at(-1)).toEqual({ kind: "psd", initial_dir: "/Volumes/立ち絵素材" });
 
 });
 

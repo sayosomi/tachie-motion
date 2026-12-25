@@ -134,8 +134,8 @@ test("history failure after deletion keeps the committed selection editable even
   await expect(page.getByRole("button", { name: "A", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
   expect((await catalog(page)).groups).toHaveLength(1);
-  await page.getByRole("button", { name: "制作（試作）" }).click();
-  await page.getByRole("button", { name: "プリセット", exact: true }).click();
+  await page.getByRole("button", { name: "制作", exact: true }).click();
+  await page.getByRole("button", { name: "キャラクター", exact: true }).click();
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
   await createGroup(page, "C");
   expect((await catalog(page)).groups[1].name).toBe("C");

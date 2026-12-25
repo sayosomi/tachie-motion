@@ -67,6 +67,7 @@ async function openPsd(page: import("@playwright/test").Page) {
 }
 
 async function exportJson(page: import("@playwright/test").Page) {
+  await page.locator(".character-profile-actions summary").click();
   await page.getByRole("button", { name: "全キャラを保存" }).click();
   await expect(page.locator(".character-profile-actions [role=status]")).toContainText("JSONを保存しました：user-chosen.json");
   const saved = await page.evaluate(() =>
@@ -111,12 +112,14 @@ test("Save dialog cancellation does not write or announce success", async ({ pag
   await page.evaluate(() => {
     (window as Window & { __profileSaveProbe: SaveProbe }).__profileSaveProbe.mode = "cancel";
   });
+  await page.locator(".character-profile-actions summary").click();
   await page.getByRole("button", { name: "全キャラを保存" }).click();
   await expect(page.getByRole("status")).toContainText("保存をキャンセルしました");
   const probe = await page.evaluate(() =>
     (window as Window & { __profileSaveProbe: SaveProbe }).__profileSaveProbe);
   expect(probe.options).toHaveLength(1);
   expect(probe.written).toHaveLength(0);
+  await page.locator(".character-profile-actions summary").click();
   await expect(page.getByRole("button", { name: "全キャラを保存" })).toBeEnabled();
 });
 
@@ -126,6 +129,7 @@ test("Save write error aborts writer and reports failure", async ({ page }) => {
   await page.evaluate(() => {
     (window as Window & { __profileSaveProbe: SaveProbe }).__profileSaveProbe.mode = "write-error";
   });
+  await page.locator(".character-profile-actions summary").click();
   await page.getByRole("button", { name: "全キャラを保存" }).click();
   await expect(page.getByRole("alert")).toContainText("JSONを保存できませんでした");
   const probe = await page.evaluate(() =>
@@ -142,6 +146,7 @@ test("unsupported browser does not create fallback downloads", async ({ page }) 
   });
   const downloads: string[] = [];
   page.on("download", (download) => downloads.push(download.suggestedFilename()));
+  await page.locator(".character-profile-actions summary").click();
   await page.getByRole("button", { name: "全キャラを保存" }).click();
   await expect(page.getByRole("alert")).toContainText("デスクトップ版ChromeまたはEdge");
   expect(downloads).toEqual([]);
@@ -159,8 +164,9 @@ test("repeated clicks during Save cannot open multiple dialogs", async ({ page }
     (button as HTMLButtonElement).click();
     (button as HTMLButtonElement).click();
   });
+  await page.locator(".character-profile-actions summary").click();
   await expect(page.getByRole("button", { name: "保存中…" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "制作（試作）" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "制作", exact: true })).toBeDisabled();
   await page.evaluate(() => {
     (window as Window & { __profileSaveProbe: SaveProbe }).__profileSaveProbe.releaseWrite?.();
   });
@@ -175,6 +181,7 @@ test("character JSON controls are paired buttons without duplicate native picker
   await mockPsd(page);
   await openPsd(page);
   const section = page.locator(".character-profile-actions");
+  await section.locator("summary").click();
   await expect(section.getByRole("button", { name: "全キャラを保存" })).toBeVisible();
   await expect(section.getByRole("button", { name: "全キャラを読み込む" })).toBeVisible();
   await expect(section.locator("#character-profile-file")).toBeHidden();
@@ -184,6 +191,7 @@ test("character JSON controls are paired buttons without duplicate native picker
   const chooser = await chooserPromise;
   expect(chooser.isMultiple()).toBe(false);
   await chooser.setFiles([]);
+  await section.locator("summary").click();
   await expect(section.getByRole("button", { name: "全キャラを読み込む" })).toBeEnabled();
 });
 
@@ -197,7 +205,9 @@ test("character JSON roundtrip keeps ordered preset IDs, Open roles, Unicode and
   await expect(page.locator("#preset-name-status")).toHaveText("保存済み");
   await assignOpenPair(page, "0/0", "0/1", "顔");
   await page.getByRole("button", { name: "← 一覧へ" }).click();
+  await page.locator("[data-preset-id]").nth(1).locator(".actions summary").click();
   await page.locator("[data-preset-id]").nth(1).getByRole("button", { name: "既定にする" }).click();
+  await page.locator("[data-preset-id]").nth(1).locator(".actions summary").click();
   await page.getByRole("button", { name: "にっこり え\u0301 を上へ移動" }).click();
 
   const saved = await exportJson(page);

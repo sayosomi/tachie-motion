@@ -1,3 +1,4 @@
+import ProductionAudio from "./ProductionAudio";
 import {
   reorderProjectWavs, type CharacterWavAnimation, type NextProjectFile,
   resolveWaitPreset, resolveWaitSeconds,
@@ -7,6 +8,7 @@ import { wavFilename } from "./utteranceItems";
 import { MAX_PRESET_CHANGE_POINTS } from "./presetChangePoints";
 
 type Props = {
+  active: boolean;
   project: NextProjectFile;
   disabled: boolean;
   onEdit: (next: NextProjectFile) => void;
@@ -23,7 +25,7 @@ function changeAnimation(
     }) };
 }
 
-export default function ProductionWavEditor({ project, disabled, onEdit }: Props) {
+export default function ProductionWavEditor({ active, project, disabled, onEdit }: Props) {
   const current = project.wavs.find((entry) => entry.id === project.selectedWavId);
   function updateWav(wavId: string, update: (old: NextProjectFile["wavs"][number]) =>
     NextProjectFile["wavs"][number]) {
@@ -76,17 +78,15 @@ export default function ProductionWavEditor({ project, disabled, onEdit }: Props
   }
 
   return <section aria-label="共通WAVとキャラ別設定">
-    <h2>共通WAV</h2>
-    <p className="hint">WAVは1つの一覧で管理します。話者なしの音声も登録できます。</p>
-    <section aria-label="冒頭のセリフ間隔" className="project-edit-section">
-      <h3>冒頭のセリフ間隔</h3>
+    <details className="opening">
+      <summary>冒頭の待機　<small>{project.openingWait.enabled ? resolveWaitSeconds(project, null) + " 秒" : "なし"}</small></summary>
       <label><input type="checkbox" aria-label="冒頭のセリフ間隔あり"
         checked={project.openingWait.enabled} disabled={disabled}
-        onChange={(event) => setOpeningEnabled(event.target.checked)} />挿入する</label>
+        onChange={(event) => setOpeningEnabled(event.target.checked)} />冒頭に待機を入れる</label>
       {project.openingWait.enabled && <>
         <div className="input-row">
           <span>秒数：{resolveWaitSeconds(project, null)}秒</span>
-          <label>個別秒数
+          <label title="個別秒数">
             <input aria-label="冒頭の個別秒数" inputMode="decimal" disabled={disabled}
               key={project.openingWait.secondsOverride ?? "opening-default"}
               defaultValue={project.openingWait.secondsOverride ?? ""}
@@ -117,16 +117,67 @@ export default function ProductionWavEditor({ project, disabled, onEdit }: Props
           </select>
         </label>)}
       </>}
-    </section>
-    <ol className="utterance-list">
-      {project.wavs.map((wav, index) => <li key={wav.id} data-production-wav-id={wav.id}>
-        <div className="input-row">
+    </details>
+    {!!project.wavs.length && <div className="matrix"><table>
+      <thead><tr><th>音声 · {project.wavs.length}</th><th>話者</th>
+        {project.characters.map(c => <th key={c.id}>{c.name}</th>)}
+        <th>待機</th><th>操作</th>
+      </tr></thead>
+      <tbody>
+      {project.wavs.map((wav, index) => <tr key={wav.id} aria-selected={current?.id === wav.id} data-production-wav-id={wav.id}>
+        <td>
           <button type="button" className="secondary"
             aria-pressed={project.selectedWavId === wav.id}
             disabled={disabled}
             onClick={() => onEdit({ ...project, selectedWavId: wav.id })}>
             {index + 1} {wavFilename(wav.wavPath)}
           </button>
+        </td>
+        <td>
+            <select aria-label={"話者: " + wav.id} value={wav.speakerId ?? ""}
+              disabled={disabled}
+              onChange={(event) => setSpeaker(wav.id, event.target.value || null)}>
+              <option value="">キャラなし</option>
+              {project.characters.map((character) =>
+                <option key={character.id} value={character.id}>{character.name}</option>)}
+            </select>
+        </td>
+        {project.characters.map(character => {
+          const animation = character.animations.find(a => a.wavId === wav.id);
+          return <td key={character.id} className={wav.speakerId === character.id ? "speaker" : ""}>
+            {animation && <select disabled={disabled}
+              aria-label={"初期プリセット: " + character.id + " / " + wav.id}
+              value={animation.presetId}
+              onChange={event => onEdit(changeAnimation(project, character.id, wav.id,
+                old => ({ ...old, presetId: event.target.value })))}>
+              {character.profile.collection.items.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>}
+          </td>;
+        })}
+        <td className="wait-cell">
+          <label>
+            <input type="checkbox" checked={wav.waitAfter} disabled={disabled}
+              aria-label={"待機あり: " + wav.id}
+              onChange={(event) => setWait(wav.id, event.target.checked)} />
+            待機
+          </label>
+          {wav.waitAfter && <>
+            <span>{resolveWaitSeconds(project, wav.id)}秒</span>
+            <label title="個別秒数">
+              <input aria-label={"個別秒数: " + wav.id} inputMode="decimal"
+                disabled={disabled} key={wav.id + ":" + (wav.waitSecondsOverride ?? "default")}
+                defaultValue={wav.waitSecondsOverride ?? ""} placeholder="基本値を使用"
+                onBlur={(event) => updateWav(wav.id, (old) =>
+                  ({ ...old, waitSecondsOverride: event.target.value || null }))} />
+            </label>
+            <button type="button" className="secondary" disabled={disabled ||
+              wav.waitSecondsOverride === null}
+              aria-label={"基本値に戻す: " + wav.id}
+              onClick={() => updateWav(wav.id, (old) =>
+                ({ ...old, waitSecondsOverride: null }))} title="基本値に戻す">↺</button>
+          </>}
+        </td>
+        <td>
           <button type="button" className="secondary" disabled={disabled || index === 0}
             aria-label={"WAVを上へ: " + wavFilename(wav.wavPath)}
             onClick={() => onEdit(reorderProjectWavs(project, wav.id, project.wavs[index - 1].id, false))}>
@@ -144,45 +195,15 @@ export default function ProductionWavEditor({ project, disabled, onEdit }: Props
               if (window.confirm("WAVの登録と各キャラの対応する設定を削除しますか？元WAVは削除しません。")) {
                 onEdit(removeProductionWav(project, wav.id));
               }
-            }}>登録を削除</button>
-        </div>
-        <div className="input-row">
-          <label>話者
-            <select aria-label={"話者: " + wav.id} value={wav.speakerId ?? ""}
-              disabled={disabled}
-              onChange={(event) => setSpeaker(wav.id, event.target.value || null)}>
-              <option value="">キャラなし</option>
-              {project.characters.map((character) =>
-                <option key={character.id} value={character.id}>{character.name}</option>)}
-            </select>
-          </label>
-          <label>
-            <input type="checkbox" checked={wav.waitAfter} disabled={disabled}
-              aria-label={"待機あり: " + wav.id}
-              onChange={(event) => setWait(wav.id, event.target.checked)} />
-            このWAVの後に待機を入れる
-          </label>
-          {wav.waitAfter && <>
-            <span>セリフ間隔：{resolveWaitSeconds(project, wav.id)}秒</span>
-            <label>個別秒数
-              <input aria-label={"個別秒数: " + wav.id} inputMode="decimal"
-                disabled={disabled} key={wav.id + ":" + (wav.waitSecondsOverride ?? "default")}
-                defaultValue={wav.waitSecondsOverride ?? ""} placeholder="基本値を使用"
-                onBlur={(event) => updateWav(wav.id, (old) =>
-                  ({ ...old, waitSecondsOverride: event.target.value || null }))} />
-            </label>
-            <button type="button" className="secondary" disabled={disabled ||
-              wav.waitSecondsOverride === null}
-              aria-label={"基本値に戻す: " + wav.id}
-              onClick={() => updateWav(wav.id, (old) =>
-                ({ ...old, waitSecondsOverride: null }))}>基本値に戻す</button>
-          </>}
-        </div>
-      </li>)}
-    </ol>
+            }}>削除</button>
+        </td>
+      </tr>)}
+      </tbody></table></div>}
     {!current && <p className="hint">WAVを登録すると、キャラごとのプリセットと変更点を編集できます。</p>}
     {current && <div className="project-edit-section">
       <h2>選択したWAV：{wavFilename(current.wavPath)}</h2>
+      {active && <ProductionAudio key={JSON.stringify([current.id, current.wavPath, current.wav.source_identity])}
+        item={current} disabled={disabled} />}
       {project.characters.map((character) => {
         const animation = character.animations.find((entry) => entry.wavId === current.id);
         if (!animation) return null;
@@ -193,15 +214,6 @@ export default function ProductionWavEditor({ project, disabled, onEdit }: Props
         return <section key={character.id} data-production-character-id={character.id}>
           <h3>{character.name} — {character.id === current.speakerId ? "話者" : "聞き手"}</h3>
           <div className="input-row">
-            <label>初期プリセット
-              <select aria-label={"初期プリセット: " + character.id}
-                value={animation.presetId} disabled={disabled}
-                onChange={(event) => onEdit(changeAnimation(
-                  project, character.id, current.id, (old) =>
-                    ({ ...old, presetId: event.target.value })))}>
-                {presetOptions}
-              </select>
-            </label>
             <label>口パク方式
               <select aria-label={"口パク: " + character.id}
                 value={current.speakerId === character.id ?

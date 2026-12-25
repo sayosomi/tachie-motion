@@ -2,7 +2,6 @@ import CharacterLibraryFiles from "./CharacterLibraryFiles";
 import { presetUrl } from "./presetNavigation";
 import { type Ref, useCallback, useImperativeHandle, useEffect, useRef, useState } from "react";
 import PresetWorkspace, { type InitialRegistration } from "./PresetWorkspace";
-import type { UtteranceItem } from "./utteranceItems";
 import type { PresetDraftStore } from "./presetDraftStorage";
 import {
   CHARACTER_DRAFT_CATALOG_KEY, addCharacterDraftGroup, commitCharacterDraftCatalog,
@@ -15,18 +14,12 @@ export type CharacterEditorHandle = { confirmLeave: () => boolean };
 type Props = {
   ref: Ref<CharacterEditorHandle>;
   onSaving: (saving: boolean) => void;
-  utterances: readonly UtteranceItem[];
-  isWavRegistrationPending: () => boolean;
 };
-const noPendingWavs = () => false;
-const noUtterances: readonly UtteranceItem[] = [];
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Each character owns its preset recovery snapshot. The existing legacy
- * single-character editor and export path retain their original storage. */
 export default function CharacterPresetWorkspace(props: Props) {
   const [initial, setInitial] = useState<InitialRegistration>({ pending: true, failed: false, draft: null });
   const fileLock = useRef(false);
@@ -237,7 +230,7 @@ export default function CharacterPresetWorkspace(props: Props) {
     return true;
   }
 
-  return <>
+  return <div className="studio">
     <section className="panel character-preset-groups" aria-label="キャラクター切替">
       <div className="panel-heading">
         <h2>キャラクター</h2>
@@ -253,8 +246,11 @@ export default function CharacterPresetWorkspace(props: Props) {
       {access === "loading" && <p className="hint">キャラ別設定の編集ロックを確認中です。別タブで編集中の場合は、そのタブを閉じてください。</p>}
       {!!snapshot?.catalog.groups.length && <div className="input-row" role="group" aria-label="編集するキャラ">
         {snapshot.catalog.groups.map((group) => <button type="button" key={group.id} disabled={fileBusy}
-          aria-pressed={group.id === scope}
-          onClick={() => switchGroup(group.id)}>{group.name}</button>)}
+          aria-label={group.name} aria-pressed={group.id === scope}
+          onClick={() => switchGroup(group.id)}>
+            <span className="avatar">{Array.from(group.name)[0]}</span>
+            <span>{group.name}</span><small>{group.draft?.collection.items.length ?? 0}</small>
+          </button>)}
       </div>}
       {form && <form className="input-row" onSubmit={(event) => { event.preventDefault(); submit(); }}>
         {waiting && <span className="hint">PSDの読み込みが終わると登録できます。</span>}
@@ -268,7 +264,6 @@ export default function CharacterPresetWorkspace(props: Props) {
         <button type="button" className="secondary" onClick={() => setForm(null)}>キャンセル</button>
       </form>}
       {error && <p role="alert" className="hint warning">{error}</p>}
-      {selected && <p className="hint">{selected.name} のプリセットを編集中。別キャラの設定は変更しません。</p>}
       {access === "ready" && !scope && !form &&
         <p className="hint">「＋ キャラ追加」で名前を登録してから、キャラごとにPSDを読み込めます。</p>}
     </section>
@@ -287,8 +282,7 @@ export default function CharacterPresetWorkspace(props: Props) {
     {access === "ready" && (scope || snapshot?.raw === null) &&
       <PresetWorkspace key={scopeGeneration}
       onInitialRegistration={snapshot?.raw === null ? reportInitial : undefined}
-      utterances={scope ? noUtterances : props.utterances}
-      isWavRegistrationPending={scope ? noPendingWavs : props.isWavRegistrationPending}
+      characterName={selected?.name}
       characterId={scope ?? null} draftStore={draftStore} />}
-  </>;
+  </div>;
 }

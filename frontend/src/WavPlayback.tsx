@@ -19,7 +19,7 @@ export type WavPlaybackControls = {
 };
 
 /** Playback owns the one audio element. Buttons and progress live in each WAV row. */
-export default function useWavPlayback(items: UtteranceItem[]): WavPlaybackControls {
+export default function useWavPlayback(items: Source[]): WavPlaybackControls {
   const audio = useRef<HTMLAudioElement>(null);
   const pending = useRef<AbortController | null>(null);
   const waveformPending = useRef<AbortController | null>(null);
@@ -91,11 +91,12 @@ export default function useWavPlayback(items: UtteranceItem[]): WavPlaybackContr
   }
 
   useEffect(() => {
+    const element = audio.current;
     return () => {
       generation.current++;
       pending.current?.abort();
       waveformPending.current?.abort();
-      if (audio.current) audio.current.pause();
+      element?.pause();
       if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
     };
   }, []);

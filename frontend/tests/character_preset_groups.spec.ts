@@ -108,6 +108,7 @@ test("failed catalog writes do not navigate to nonexistent new or duplicated pre
   expect(page.url()).toBe(initialUrl);
   expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(saved);
 
+  await page.locator("[data-preset-id]").first().locator(".actions summary").click();
   await page.locator("[data-preset-id]").first().getByRole("button", { name: "複製" }).click();
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
   expect(page.url()).toBe(initialUrl);
@@ -168,7 +169,7 @@ test("a second tab waits for the character catalog lock and opens the latest com
     await loadPsd(page, bPath);
     await expect(page.locator("[data-preset-id]")).toHaveCount(1);
     const before = await catalog(page);
-    await page.getByRole("button", { name: "制作（試作）" }).click();
+    await page.getByRole("button", { name: "制作", exact: true }).click();
     await expect(second.getByRole("button", { name: "＋ キャラ追加" })).toBeEnabled();
     await expect(second.getByRole("group", { name: "編集するキャラ" })
       .getByRole("button", { name: "B", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -207,6 +208,7 @@ test("character profile exports feed the v5 project without mixing presets or li
     await page.locator("#preset-name").press("Tab");
     await page.getByRole("button", { name: "← 一覧へ" }).click();
   }
+  await page.locator(".character-profile-actions summary").click();
   await page.getByRole("button", { name: "全キャラを保存" }).click();
   await expect(page.locator(".character-profile-actions [role=status]")).toContainText("2人分");
   const library = await lastSave();
@@ -214,7 +216,7 @@ test("character profile exports feed the v5 project without mixing presets or li
   const profiles = library.characters.map((entry: any) => entry.profile);
   expect(profiles[0].source.path).toBe(aPath);
   expect(profiles[1].source.path).toBe(bPath);
-  await page.getByRole("button", { name: "制作（試作）" }).click();
+  await page.getByRole("button", { name: "制作", exact: true }).click();
   await page.getByRole("button", { name: "全員を追加" }).click();
   await expect(page.locator("[data-production-character]")).toHaveCount(2);
   await page.locator("#production-wav-path-advanced").evaluate((el) => {
@@ -225,8 +227,8 @@ test("character profile exports feed the v5 project without mixing presets or li
   await expect(page.locator("[data-production-wav-id]")).toHaveCount(1);
   const ids = await page.locator("[data-production-character]").evaluateAll((nodes) =>
     nodes.map((node) => node.getAttribute("data-production-character")!));
-  const initialA = page.getByRole("combobox", { name: "初期プリセット: " + ids[0], exact: true });
-  const initialB = page.getByRole("combobox", { name: "初期プリセット: " + ids[1], exact: true });
+  const initialA = page.getByRole("combobox", { name: "初期プリセット: " + ids[0] });
+  const initialB = page.getByRole("combobox", { name: "初期プリセット: " + ids[1] });
   await expect(initialA.locator("option")).toHaveText(["通常", "笑顔A"]);
   await expect(initialB.locator("option")).toHaveText(["通常", "笑顔B"]);
   await initialA.selectOption(profiles[0].collection.items[1].id);
@@ -237,7 +239,7 @@ test("character profile exports feed the v5 project without mixing presets or li
   expect(project.characters.map((character: any) => character.profile)).toEqual(profiles);
 
   // Editing a library character is not an implicit mutation of a saved v5 snapshot.
-  await page.getByRole("button", { name: "プリセット", exact: true }).click();
+  await page.getByRole("button", { name: "キャラクター", exact: true }).click();
   await selectGroup(page, "A");
   await expect(page.locator("[data-preset-id]").nth(1).getByText("笑顔A", { exact: true })).toBeVisible();
   await page.locator("[data-preset-id]").nth(1).getByRole("button", { name: "詳細を編集" }).click();
@@ -248,7 +250,7 @@ test("character profile exports feed the v5 project without mixing presets or li
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "キャラを削除" }).click();
   expect((await catalog(page)).groups.map((group: {name: string}) => group.name)).toEqual(["B"]);
-  await page.getByRole("button", { name: "制作（試作）" }).click();
+  await page.getByRole("button", { name: "制作", exact: true }).click();
   await expect(initialA.locator("option")).toHaveText(["通常", "笑顔A"]);
   await page.getByRole("button", { name: "制作JSONを保存", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "複数キャラ制作プロジェクトを保存しました" })).toBeVisible();

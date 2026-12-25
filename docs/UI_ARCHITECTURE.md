@@ -1,5 +1,9 @@
 # PC-first UI architecture and local file selection (working design)
 
+## 現行の編集画面（D38、以下の旧UI案に優先）
+
+Rosé Pineのメインパレットを使用。キャラ切替は左列、4:3画像は最大4列。制作はWAV行×キャラ列で、選択行の音声だけを読み込む。制作はタブ間で編集を保持し、非表示時に再生を破棄する。旧「セリフ」画面は削除済み。
+
 Status: implementation design recorded 2026-11-01. This is **not** an amendment to agreed `docs/PRODUCT_SPEC.md` or a declaration that features are implemented. Confirmed requirements remain in PRODUCT_SPEC/DECISIONS. Unresolved behavior must remain unresolved until agreed.
 
 ## Primary user environment / principles

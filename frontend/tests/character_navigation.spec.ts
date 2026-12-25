@@ -4,7 +4,7 @@ import { createPreset } from "../src/presetModel";
 import { serializeCharacterProfile } from "../src/characterProfile";
 import { aPath, bPath, catalog, createGroup, legacyKey, loadPsd, mocks, response } from "./characterGroupFixtures";
 
-for (const screen of ["セリフ", "制作（試作）"]) {
+for (const screen of ["制作"]) {
   test(`pending rename requires confirmation before leaving for ${screen}`, async ({ page }) => {
     await page.goto("/");
     await createGroup(page, "A");
@@ -19,7 +19,7 @@ for (const screen of ["セリフ", "制作（試作）"]) {
     page.once("dialog", dialog => dialog.accept());
     await tab.click();
     await expect(tab).toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("navigation").getByText("プリセット").click();
+    await page.getByRole("navigation").getByText("キャラクター").click();
     await expect(page.getByRole("button", { name: "A", exact: true })).toBeVisible();
     await expect(input).toHaveCount(0);
     expect(await catalog(page)).toEqual(initial);
@@ -49,8 +49,8 @@ for (const source of ["PSD", "JSON"]) {
       });
     }
     const request = await pending;
-    await page.getByRole("button", { name: "制作（試作）" }).click();
-    await page.getByRole("button", { name: "プリセット", exact: true }).click();
+    await page.getByRole("button", { name: "制作", exact: true }).click();
+    await page.getByRole("button", { name: "キャラクター", exact: true }).click();
     await loadPsd(page, bPath);
     await page.getByRole("button", { name: "＋ 作成" }).click();
     await page.locator("#preset-name").fill("新規編集");

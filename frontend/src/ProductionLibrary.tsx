@@ -23,13 +23,13 @@ export default function ProductionLibrary({ busy, characters, onAdd }: Props) {
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
   }, []);
-  if (!snapshot) return <p role="alert">登録済みキャラを読み込めません。プリセット画面を確認してください。</p>;
+  if (!snapshot) return <p role="alert">登録済みキャラを読み込めません。キャラクター画面を確認してください。</p>;
   const groups = snapshot.catalog.groups;
-  if (!groups.length) return <p className="hint">「プリセット」でキャラを追加するか、全キャラ設定を読み込んでください。</p>;
+  if (!groups.length) return <p className="hint">「キャラクター」でキャラを追加するか、全キャラ設定を読み込んでください。</p>;
   const available = groups.filter(g => g.draft?.collection.defaultId && !characters.some(c => c.id === g.id));
   const selected = available.find(g => g.id === choice) ?? available[0];
   return <>
-    <p className="hint">追加した設定はこの制作に保存されます。後からプリセットを編集しても自動では変わりません。</p>
+    <small>追加時点の設定を使用します。以降の変更は同期されません。</small>
     <div className="input-row">
       <label>登録済みキャラ
         <select aria-label="登録済みキャラ" disabled={busy || !selected}

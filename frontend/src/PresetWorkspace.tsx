@@ -1,3 +1,4 @@
+import ActionMenu from "./ActionMenu";
 import { currentPresetId, presetUrl } from "./presetNavigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BlinkTiming } from "./blinkTiming";
@@ -18,7 +19,7 @@ import { matchesSource, persistMissingBlinkTiming, PresetDraftChangedError, read
 import { effectiveMouthGroups, effectiveEyeGroups, setMouthGroups, setEyeGroups,
   validMotionGroups } from "./motionGroups";
 import { validatePsdChoices } from "./psdChoice";
-import { wavFilename, type UtteranceItem } from "./utteranceItems";
+
 
 type PsdData = {
   width: number; height: number; fingerprint: string; source_identity?: string;
@@ -49,9 +50,8 @@ export type InitialRegistration = {
   draft: PresetDraft | null;
 };
 
-export default function PresetWorkspace({ utterances, isWavRegistrationPending, draftStore, characterId, onInitialRegistration }: {
-  utterances: readonly UtteranceItem[];
-  isWavRegistrationPending: () => boolean;
+export default function PresetWorkspace({ characterName, draftStore, characterId, onInitialRegistration }: {
+  characterName?: string;
   draftStore?: PresetDraftStore;
   characterId: string | null;
   onInitialRegistration?: (state: InitialRegistration) => void;
@@ -389,17 +389,6 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
   function remove(id: string) {
     const name = collection.items.find((preset) => preset.id === id)?.name;
     if (!name) return;
-    if (isWavRegistrationPending()) {
-      setError("WAVを登録中です。登録完了後にプリセットの使用状況を確認してから削除してください。");
-      return;
-    }
-    const users = utterances.filter((item) => item.presetId === id ||
-      (item.presetChanges ?? []).some((point) => point.presetId === id));
-    if (users.length) {
-      const names = users.slice(0, 3).map((item) => wavFilename(item.wavPath)).join("、");
-      setError(`プリセット「${name}」はセリフのWAV ${users.length}件で使用中です（${names}${users.length > 3 ? "、ほか" : ""}）。「セリフ」で初期プリセットと編集点の割り当てを変更してから削除してください。`);
-      return;
-    }
     if (!window.confirm("プリセット「" + name + "」を削除しますか？")) return;
     const drafts = { ...nameDrafts };
     delete drafts[id];
@@ -419,11 +408,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
     ? previews[active.id] : undefined;
 
   return <main className="app preset-workspace" data-preview-renderer={sourceChanged ? "stale" : previewLoading ? "loading" : browserRenderer ? "canvas" : "python"}>
-    <header className="topbar">
-      <div className="brand"><span className="brand-mark">t</span><span>tachie-motion</span></div>
-    </header>
-    <div className="intro"><h1>プリセット</h1></div>
-    <p className="notice session-notice" role="note">このブラウザに自動保存します。PSD原本は変更しません。</p>
+    <h1>{characterName ?? "プリセット"}</h1>
     {checkingRecovery && <p role="status" className="hint">前回の編集を確認中…</p>}
     {restoreMessage && <p role="status" className="hint">{restoreMessage}</p>}
     {!draftStore && (invalidRecovery || savedRecovery.current || sourceChanged) && !busy && <button
@@ -439,7 +424,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
       PSDの外部変更または同一性確認の失敗を検出しました。古いプレビューを停止しました。PSDを再読み込みしてください。
       編集内容は自動保存された状態のまま保持しています。
     </p>}
-    <section className="panel preset-import">
+    <section className={psd ? "panel preset-import loaded" : "panel preset-import"}>
       <div className="panel-heading"><h2>PSD</h2></div>
       <NativeFilePicker id="preset-psd-path" kind="psd" label="立ち絵PSD"
         value={psdPath} disabled={busy || checkingRecovery}
@@ -513,7 +498,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
        onDelete={() => remove(active.id)}
     /> : psd && <section className="panel preset-list-section">
       <div className="preset-list-header">
-        <h2>一覧</h2>
+        <h2>プリセット一覧 <small>{collection.items.length}</small></h2>
         <button type="button" className="primary preset-add" onClick={add}>＋ 作成</button>
       </div>
       {collection.items.length === 0 && <p className="empty-state">プリセットがありません。</p>}
@@ -529,10 +514,13 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
               const source = e.dataTransfer.getData("text/x-tachie-preset");
               if (source) updatePresets(reorderPresets(collection, source, preset.id));
             }}>
+            <button className="open-preset" aria-label="詳細を編集" title={preset.name + " を編集"}
+              onClick={() => navigate(preset.id)}>
             <PresetThumbnail className="preset-card-image" image={thumb}
               view={preset.thumbnail} alt={preset.name + " のサムネイル"}
               fallback={sourceChanged ? "PSDを再読み込みしてください" :
                 cache?.error || "プレビューを更新中…"} />
+            </button>
             <div className="preset-card-body">
               <div className="preset-card-title">
                 <button type="button" className="preset-drag-handle" draggable
@@ -545,22 +533,18 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
                 <strong>{preset.name}</strong>
                 {collection.defaultId === preset.id && <span className="preset-default-label">既定</span>}
               </div>
-              <div className="preset-card-buttons">
-                <button type="button" onClick={() => navigate(preset.id)}>詳細を編集</button>
+              <ActionMenu label="プリセット操作">
                 <button type="button" className="secondary" onClick={() => duplicate(preset.id)}>複製</button>
                 <button type="button" className="secondary" disabled={collection.defaultId === preset.id}
                   onClick={() => updatePresets({ ...collection, defaultId: preset.id })}>既定にする</button>
-              </div>
-              <div className="preset-order-actions">
-                <span className="hint preset-order-label">順番</span>
                 <button type="button" className="secondary" disabled={index === 0}
                   aria-label={preset.name + " を上へ移動"}
-                  onClick={() => updatePresets(movePreset(collection, preset.id, -1))}>↑</button>
+                  onClick={() => updatePresets(movePreset(collection, preset.id, -1))}>上へ移動</button>
                 <button type="button" className="secondary" disabled={index === collection.items.length - 1}
                   aria-label={preset.name + " を下へ移動"}
-                  onClick={() => updatePresets(movePreset(collection, preset.id, 1))}>↓</button>
+                  onClick={() => updatePresets(movePreset(collection, preset.id, 1))}>下へ移動</button>
                 <button type="button" className="secondary" onClick={() => remove(preset.id)}>削除</button>
-              </div>
+              </ActionMenu>
             </div>
           </div>;
         })}

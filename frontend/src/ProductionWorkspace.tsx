@@ -134,13 +134,8 @@ export default function ProductionWorkspace({
   }
 
   return <main className="app utterance-workspace production-workspace">
-    <header className="topbar"><div className="brand">
-      <span className="brand-mark">t</span><span>tachie-motion</span>
-    </div></header>
-    <div className="intro"><h1>制作プロジェクト（試作）</h1></div>
-    <p className="hint">複数キャラ制作JSONはv5専用です。旧v4の読込・変換には対応しません。
-      この画面からMOV／OTIOはまだ書き出せません。</p>
-
+    <div className="production-title">
+      <h1>制作プロジェクト <small>v5 · MOV／OTIO 書き出し未対応</small></h1>
     <ProductionProjectFiles project={project} disabled={busy}
       onBusyChange={lock} onRestore={(next) => {
         projectEpoch.current++;
@@ -150,8 +145,10 @@ export default function ProductionWorkspace({
         setStatus("");
       }} />
 
-    <section className="project-edit-section" aria-label="共通制作設定">
-      <h2>制作共通設定</h2>
+    </div>
+    <details className="shared">
+      <summary>制作設定　<small>{project.naming.projectName}　·　{project.fps} fps　·　間隔 {project.waitSeconds} 秒</small></summary>
+
       <div className="input-row">
         <label>プロジェクト名
           <input aria-label="制作プロジェクト名" disabled={busy}
@@ -176,8 +173,6 @@ export default function ProductionWorkspace({
               ...current, waitSeconds: event.target.value,
             }))} />
         </label>
-      </div>
-      <div className="input-row">
         <label>書き出し解像度
           <select aria-label="書き出し解像度" disabled={busy}
             value={project.exportResolution}
@@ -190,13 +185,14 @@ export default function ProductionWorkspace({
             <option value="quarter">1/4</option>
           </select>
         </label>
-        <span className="hint">透過MOVと待機PNGに適用します。出力先は書き出し時に指定します。</span>
       </div>
-    </section>
+    </details>
 
     <section className="project-edit-section" aria-label="キャラクター設定">
-      <h2>キャラクター</h2>
+      <h2>出演キャラ <small>{project.characters.length}</small></h2>
       {active && <ProductionLibrary busy={busy} characters={project.characters} onAdd={addRegistered} />}
+      {!!project.characters.length && <details className="cast">
+        <summary>キャラ名・既定プリセット・登録の管理</summary>
       {project.characters.map((character) => <div key={character.id}
         data-production-character={character.id}>
         <div className="input-row">
@@ -238,6 +234,7 @@ export default function ProductionWorkspace({
         </div>
         <p className="hint">{character.profile.source.path}</p>
       </div>)}
+      </details>}
     </section>
 
     <section className="project-edit-section" aria-label="WAV登録">
@@ -249,7 +246,7 @@ export default function ProductionWorkspace({
         onSelected={(path) => addWav(path, true)}
         onApply={() => { void addWav(wavPath); }} applyLabel="WAVを登録" />
     </section>
-    <ProductionWavEditor project={project} disabled={busy} onEdit={edit} />
+    <ProductionWavEditor active={active} key={projectEpoch.current} project={project} disabled={busy} onEdit={edit} />
     {status && <p role="status" className="hint">{status}</p>}
     {error && <p role="alert" className="hint warning">{error}</p>}
   </main>;

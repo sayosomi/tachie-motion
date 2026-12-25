@@ -71,8 +71,8 @@ async function setup(page: Page): Promise<Mock> {
 
 async function start(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "制作（試作）" }).click();
-  await expect(page.getByRole("heading", { name: "制作プロジェクト（試作）" })).toBeVisible();
+  await page.getByRole("button", { name: "制作", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "制作プロジェクト" })).toBeVisible();
 }
 
 async function addCharacter(page: Page, path: string, prefix: string, name: string) {
@@ -111,10 +111,12 @@ test("production UI saves and restores two characters with shared ordered WAVs a
   await addCharacter(page, secondPsd, "b", "ぼぶ");
   await addWav(page);
   await addWav(page);
+  await page.locator(".shared summary").click();
   await page.getByRole("textbox", { name: "制作プロジェクト名" }).fill("作品");
   await page.getByRole("textbox", { name: "共通待機秒数" }).fill("1.25");
   await page.getByRole("combobox", { name: "制作FPS" }).selectOption("60");
   await page.getByRole("combobox", { name: "書き出し解像度" }).selectOption("quarter");
+  await page.locator(".opening summary").click();
   await page.getByRole("textbox", { name: "冒頭の個別秒数" }).fill("0.5");
   await page.getByRole("textbox", { name: "冒頭の個別秒数" }).press("Tab");
 
@@ -135,7 +137,7 @@ test("production UI saves and restores two characters with shared ordered WAVs a
   await page.getByRole("combobox", { name: "話者: " + ids[0] }).selectOption(charIds[0]);
   await expect(page.getByRole("combobox", { name: "口パク: " + charIds[0] })).toHaveValue("open");
   await expect(page.getByRole("combobox", { name: "口パク: " + charIds[1] })).toBeDisabled();
-  await page.getByRole("combobox", { name: "初期プリセット: " + charIds[1] }).selectOption("b-happy");
+  await page.locator("[data-production-wav-id]").first().getByRole("combobox", { name: "初期プリセット: " + charIds[1] }).selectOption("b-happy");
   await page.getByRole("button", { name: "＋ 変更点" }).first().click();
   await page.getByRole("combobox", { name: "変更先: " + charIds[0] + ":24000" })
     .selectOption("a-happy");
@@ -168,7 +170,7 @@ test("production UI saves and restores two characters with shared ordered WAVs a
   ]);
 
   await page.reload();
-  await page.getByRole("button", { name: "制作（試作）" }).click();
+  await page.getByRole("button", { name: "制作", exact: true }).click();
   await expect(page.locator("[data-production-wav-id]")).toHaveCount(0);
   page.once("dialog", (dialog) => { void dialog.accept(); });
   await load(page, snapshot);
@@ -176,14 +178,14 @@ test("production UI saves and restores two characters with shared ordered WAVs a
     .toBeVisible();
   await expect(page.locator("[data-production-wav-id]")).toHaveCount(2);
   await expect(page.locator("[data-production-character]")).toHaveCount(2);
+  await page.locator(".shared summary").click();
   await expect(page.getByRole("combobox", { name: "制作FPS" })).toHaveValue("60");
   await expect(page.getByRole("combobox", { name: "書き出し解像度" })).toHaveValue("quarter");
   const roundtrip = await save(page);
   expect(roundtrip.openingWait).toEqual(snapshot.openingWait);
   expect(roundtrip.wavs).toEqual(snapshot.wavs);
   expect(roundtrip.characters).toEqual(snapshot.characters);
-  // v4 editing screen remains separate.
-  await page.getByRole("button", { name: "セリフ", exact: true }).click();
+  await expect(page.getByRole("button", { name: "セリフ", exact: true })).toHaveCount(0);
   await expect(page.locator("[data-utterance-id]")).toHaveCount(0);
 });
 
@@ -196,6 +198,7 @@ test("same-ID v5 restore replaces a previously edited character name without sta
   const id = await page.locator("[data-production-character]").first()
     .getAttribute("data-production-character");
   expect(id).not.toBeNull();
+  await page.locator(".cast summary").click();
   const name = page.getByRole("textbox", { name: "キャラ名: " + id });
   const original = await save(page);
   expect(original.characters[0].name).toBe("あんこ");
@@ -229,6 +232,7 @@ test("invalid production character name reverts to the stored value and cannot l
   await addCharacter(page, secondPsd, "b", "ぼぶ");
   const original = await save(page);
   const id = original.characters[0].id;
+  await page.locator(".cast summary").click();
   const name = page.getByRole("textbox", { name: "キャラ名: " + id });
 
   await name.fill("    ");
@@ -305,4 +309,43 @@ test("v4 and malformed JSON do not overwrite a valid production project", async 
   await expect(page.locator("[data-production-wav-id]")).toHaveCount(1);
   expect(await page.evaluate(() =>
     (window as Window & { __productionProbe: Probe }).__productionProbe.aborts)).toBe(1);
+});
+
+test("the selected WAV owns playback and the matrix edits each row independently", async ({ page }) => {
+  await setup(page);
+  const pcm = Buffer.alloc(44 + 96000);
+  pcm.write("RIFF");
+  pcm.writeUInt32LE(pcm.length - 8, 4);
+  pcm.write("WAVEfmt ", 8);
+  pcm.writeUInt32LE(16, 16);
+  pcm.writeUInt16LE(1, 20);
+  pcm.writeUInt16LE(1, 22);
+  pcm.writeUInt32LE(48000, 24);
+  pcm.writeUInt32LE(96000, 28);
+  pcm.writeUInt16LE(2, 32);
+  pcm.writeUInt16LE(16, 34);
+  pcm.write("data", 36);
+  pcm.writeUInt32LE(96000, 40);
+  await page.route("**/api/wav-playback", route => route.fulfill({ body: pcm, contentType: "audio/wav" }));
+  await start(page);
+  await addCharacter(page, firstPsd, "a", "あんこ");
+  await addWav(page, "/tmp/one.wav");
+  await addWav(page, "/tmp/two.wav");
+  const rows = page.locator("[data-production-wav-id]");
+  await rows.first().getByRole("combobox", { name: /初期プリセット/ }).selectOption("a-happy");
+  await expect(rows.last().getByRole("combobox", { name: /初期プリセット/ })).toHaveValue("a-normal");
+  await rows.first().getByRole("button", { name: "1 one.wav" }).click();
+  await expect(page.locator(".wav-waveform path")).toHaveCount(1);
+  await page.evaluate(() => {
+    const first = document.querySelector("audio")!;
+    first.addEventListener("playing", () => first.loop = true);
+    Object.assign(window, { first });
+  });
+  await page.getByRole("button", { name: "再生", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("audio")!.currentTime > 0);
+  await rows.last().getByRole("button", { name: "2 two.wav" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).first.paused)).toBe(true);
+  await expect(page.getByRole("slider", { name: "再生位置: two.wav" })).toBeVisible();
+  await page.getByRole("button", { name: "キャラクター", exact: true }).click();
+  await expect(page.locator("audio")).toHaveCount(0);
 });

@@ -1,3 +1,4 @@
+import ActionMenu from "./ActionMenu";
 import { useRef, useState } from "react";
 import { saveJsonFile } from "./browserJsonSave";
 import { readLibrary, serializeLibrary } from "./characterLibrary";
@@ -53,22 +54,22 @@ export default function CharacterLibraryFiles(props: Props) {
 
   return <section className="panel character-profile-actions" aria-label="全キャラ設定">
     <div className="panel-heading">
-      <h2>キャラクター設定</h2>
-      <div className="profile-file-actions">
+      <span role="note" className="autosave">● このブラウザに自動保存</span>
+      {action && <span role="status">{action === "save" ? "保存中…" : "照合中…"}</span>}
+      <ActionMenu label="ファイル" title="ファイル ⌄">
         <button type="button" className="secondary" disabled={props.disabled || !!action || !props.canSave}
           onClick={() => void run()}>{action === "save" ? "保存中…" : "全キャラを保存"}</button>
         <button type="button" className="secondary" disabled={props.disabled || !!action}
           onClick={() => input.current?.click()}>{action === "load" ? "照合中…" : "全キャラを読み込む"}</button>
-        <input ref={input} id="character-profile-file" type="file" hidden
+      </ActionMenu>
+      <input ref={input} id="character-profile-file" type="file" hidden
           accept=".json,application/json" disabled={props.disabled || !!action}
           aria-label="全キャラ設定JSONファイル" onChange={event => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
             if (file) void run(file);
           }} />
-      </div>
     </div>
-    <p className="hint profile-hint">このブラウザに自動保存します。バックアップは全員分を1つのJSONに保存できます。復元には元のPSDが必要です。</p>
     {message && <p role="status" className="hint profile-status">{message}</p>}
     {error && <p role="alert" className="hint warning">{error}</p>}
   </section>;

@@ -94,7 +94,7 @@ export default function ProductionProjectFiles({
       return;
     }
     setStage({ ...candidate, problems: [] });
-    if (!window.confirm("複数キャラ制作プロジェクトを読み込み、現在の制作画面の編集内容を置き換えますか？旧v4のセリフ画面や保存ファイルは変更しません。")) {
+    if (!window.confirm("複数キャラ制作プロジェクトを読み込み、現在の制作画面の編集内容を置き換えますか？保存ファイルは変更しません。")) {
       setStatus("読み込みをキャンセルしました。現在の編集内容は保持しています。");
       return;
     }

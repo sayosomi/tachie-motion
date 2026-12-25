@@ -7,7 +7,7 @@ type Result = { key: string; peaks: number[] | null; unavailable: boolean };
 
 /** Decode the selected WAV without requiring playback. Never fetch all WAV rows. */
 export default function useEditorWaveform(
-  item: UtteranceItem, playback: WavPlaybackControls,
+  item: Pick<UtteranceItem, "id" | "wavPath" | "wav">, playback: WavPlaybackControls,
 ): { peaks: number[] | null; unavailable: boolean } {
   const key = item.id + "\0" + item.wavPath + "\0" + item.wav.source_identity;
   const [result, setResult] = useState<Result | null>(null);
