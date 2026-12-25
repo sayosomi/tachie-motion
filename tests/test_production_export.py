@@ -281,6 +281,7 @@ class ProductionTests(unittest.TestCase):
             result = export_production(project, root, progress=monitor)
             self.assertEqual(registry.snapshot(token)["status"], "finalizing")
             self.assertEqual(events[-1]["frames"], 15)
+            self.assertEqual((events[-1]["index"], events[-1]["total"]), (12, 12))
             self.assertIn("foam", events[-1]["stage"])
             self.assertLess(events[0]["percent"], events[-1]["percent"])
             folder = Path(result["otio"]).parent
@@ -298,3 +299,34 @@ class ProductionTests(unittest.TestCase):
             self.assertEqual(set(before), set(folder.iterdir()))
             self.assertEqual(len([p for p in before if before[p] != p.read_bytes()]), 2)
             self.assertEqual(foreign.read_bytes(), b"keep")
+
+            # Both the opening and closing wait now need a new duration.
+            # The middle wait can still use their original movie.
+            project["waitSeconds"] = "1"
+            project["wavs"][0]["waitSecondsOverride"] = "0.5"
+            self.assertEqual(export_production(project, root)["rendered"], 2)
+            solo = export_production(project, root, "rose")
+            track = json.loads(Path(solo["otio"]).read_text())["tracks"]["children"][0]
+            missing = Path(track["children"][0]["media_references"]["DEFAULT_MEDIA"]["target_url"])
+            missing.unlink()
+            project["waitSeconds"] = "2"
+            export_production(project, root)
+            self.assertFalse(missing.exists())
+
+            from tachie_motion.web.batch_publish import publish_batch
+            project["wavs"][1]["speakerId"] = None
+
+            def external_edit(**kwargs):
+                target = next(folder / n for n, prior in kwargs["original"].items()
+                              if prior and n.endswith(".mov"))
+                info = target.stat()
+                target.write_bytes(b"x" * info.st_size)
+                os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns))
+                (kwargs["stage"] / "foreign.txt").write_bytes(b"keep")
+                return publish_batch(**kwargs)
+
+            with patch("tachie_motion.web.production_publish.publish_batch", external_edit):
+                with self.assertRaisesRegex(ValueError, "上書き対象"):
+                    export_production(project, root)
+            self.assertEqual(next(folder.rglob("foreign.txt")).read_bytes(), b"keep")
+            self.assertTrue(any(p.read_bytes() == b"xxxx" for p in folder.glob("*.mov")))

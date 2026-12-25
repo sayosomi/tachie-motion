@@ -9,6 +9,7 @@ from tachie_motion.timeline.otio_json import write_otio
 from tachie_motion.timeline.production import production_timeline
 from tachie_motion.timeline.still_timing import wait_frames
 from .selective_recipe import digest_regular_file
+from .production_publish import clean_stage
 from .production_history import ProductionHistory
 from .production_wait import render_wait
 from .atomic_rename import rename_noreplace
@@ -135,7 +136,8 @@ def _validate_references(character, rows, opening, presets):
             raise ValueError("出演キャラにない表情が指定されています")
 
 
-def _render(project, stage, destination, title, character_id, reuse, progress, fresh):
+def _render(project, history, title, character_id, fresh):
+    stage, destination, progress = history.stage, history.destination, history.progress
     fps = project["fps"]
     if type(fps) is not int or fps not in (24, 30, 60):
         raise ValueError("FPSが不正です")
@@ -148,7 +150,6 @@ def _render(project, stage, destination, title, character_id, reuse, progress, f
         if character_id not in actors:
             raise ValueError("出演キャラを選択してください")
         cast = [actors[character_id]]
-    history = ProductionHistory(stage, destination, title, reuse, character_id, progress)
     default = project["waitSeconds"]
     waits = {}
     opening = project["openingWait"]
@@ -184,13 +185,18 @@ def _render(project, stage, destination, title, character_id, reuse, progress, f
                         else overrides.get(key, {}).get("presetId"))
             preset_id = default_id if override is None else override
             wait_slots.setdefault((frames, preset_id), []).append(key)
-        for j, ((frames, preset_id), keys) in enumerate(wait_slots.items(), 1):
-            if progress:
-                progress.item(f"{character['name']} · 待機 {j}")
+        planned = []
+        for (frames, preset_id), keys in wait_slots.items():
             pose = _pose(presets[preset_id], "none", collection, fps)
             recipe = dict(kind="wait", actor=character["id"], preset=preset_id,
                           psd=history.source(psd), source=psd, pose=pose, frames=frames,
                           eyes=groups.get("eyes") if pose["blink_enabled"] else None, fps=fps, divisor=divisor)
+            history.reserve(recipe)
+            planned.append((keys, recipe))
+        for j, (keys, recipe) in enumerate(planned, 1):
+            if progress:
+                progress.item(f"{character['name']} · 待機 {j}")
+            pose, frames = recipe["pose"], recipe["frames"]
             movie = history.materialize(
                 f"wait_{n:02}_{j:04}.mov", recipe,
                 lambda path: render_wait(path, psd, source["fingerprint"], pose, groups,
@@ -248,5 +254,11 @@ def export_production(project: dict, output_dir: str, character_id=None, reuse=T
     if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
         raise ValueError("制作名と同名のファイルまたはリンクがあります")
     fresh = not destination.exists()
-    with tempfile.TemporaryDirectory(dir=folder if fresh else destination, prefix=STAGE_PREFIX) as temp:
-        return _render(project, Path(temp), destination, title, character_id, reuse, progress, fresh)
+    stage = Path(tempfile.mkdtemp(dir=folder if fresh else destination, prefix=STAGE_PREFIX))
+    history = None
+    try:
+        history = ProductionHistory(stage, destination, title, reuse, character_id, progress)
+        return _render(project, history, title, character_id, fresh)
+    finally:
+        if stage.exists():
+            clean_stage(stage, history.checked if history else {})

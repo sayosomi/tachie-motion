@@ -26,6 +26,11 @@ def _read(path):
     return {}
 
 
+def _recipe_key(recipe):
+    data = json.dumps([_REVISION, recipe], sort_keys=True, default=str, allow_nan=False)
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
 class ProductionHistory:
     def __init__(self, stage, destination, title, reuse, actor, progress):
         self.stage = stage
@@ -46,10 +51,13 @@ class ProductionHistory:
             self.sources[path] = digest_regular_file(path)
         return self.sources[path].sha256
 
+    def reserve(self, recipe):
+        # Another wait may need this MOV after its former slot changes duration.
+        self.publication.protected.update(self.candidates.get(_recipe_key(recipe), {}))
+
     def materialize(self, name, recipe, render, slot):
         slot = hashlib.sha256(json.dumps(slot).encode()).hexdigest()
-        data = json.dumps([_REVISION, recipe], sort_keys=True, default=str, allow_nan=False)
-        key = hashlib.sha256(data.encode()).hexdigest()
+        key = _recipe_key(recipe)
         if key in self.records:
             return self.records[key][0]
         for previous in self.candidates.get(key, {}).values():

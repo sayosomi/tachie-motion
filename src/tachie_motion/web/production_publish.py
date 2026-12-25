@@ -1,4 +1,5 @@
 """Publish only verified owned files. A different timeline may still use an old MOV."""
+from contextlib import suppress
 import hashlib
 import os
 from pathlib import Path
@@ -25,6 +26,7 @@ class ProductionPublication:
         self.target = folder / (timeline_stem(title, actor) + ".otio")
         self.scope = [str(folder), title, actor]
         self.original = {self.target.name: None}
+        self.hashes = {}
         self.replaceable = {}
         self.protected = set()
         self.candidates = {}
@@ -49,6 +51,7 @@ class ProductionPublication:
                 unknown = True
                 continue
             if path == self.target:
+                self.hashes[path.name] = digest_regular_file(path).sha256
                 self.original[path.name] = _identity(path)
             for key, record in records.items():
                 media = Path(record["path"])
@@ -69,9 +72,10 @@ class ProductionPublication:
             if path not in self.protected and path.name not in self.original:
                 prior = _identity(path)
                 if prior is None or digest_regular_file(path).sha256 == old["sha256"]:
+                    self.hashes[path.name] = old["sha256"]
                     self.original[path.name] = prior
                     return path.name
-        while name in self.original or os.path.lexists(self.folder / name):
+        while name in self.original or self.folder / name in self.protected or os.path.lexists(self.folder / name):
             name = Path(name).stem + "_" + uuid4().hex[:8] + ".mov"
         self.original[name] = None
         return name
@@ -90,8 +94,28 @@ class ProductionPublication:
 
         if _timelines(self.folder) != self.before:
             raise ValueError("書き出し中にOTIOが変更されました")
+
+        def verify_backup(name, saved):
+            if digest_regular_file(saved).sha256 != self.hashes[name]:
+                raise ValueError("保存中に上書き対象が変更されました")
+
         return publish_batch(
+            validate_backup=verify_backup,
             folder=self.folder, stage=stage, timeline_name=self.target.stem,
             movie_names=[Path(k).stem for k in self.original if k.endswith(".mov")],
             original=self.original, validate_external=verify,
             expected_stage={name: checked[stage / name].identity for name in self.original})
+
+
+def clean_stage(stage, checked):
+    for path, expected in checked.items():
+        if path.parent == stage and not stage.is_symlink():
+            with suppress(OSError, ValueError):
+                if _identity(path) != expected.identity[:2] + expected.identity[3:]:
+                    continue
+                # A successful link changes ctime. Recheck content on rollback.
+                if (_identity(stage.parent / path.name) == _identity(path)
+                        or digest_regular_file(path).sha256 == expected.sha256):
+                    path.unlink()
+    with suppress(OSError):
+        stage.rmdir()

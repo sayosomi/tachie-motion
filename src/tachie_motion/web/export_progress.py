@@ -209,7 +209,8 @@ class ExportProgress:
             job.frames = job.frame_total = 0
 
     def update(self, token: str, stage: str, item_percent: int,
-               frames: int = 0, frame_total: int = 0, *, reset_frames: bool = False) -> None:
+               frames: int = 0, frame_total: int = 0, *, reset_frames: bool = False,
+               position: tuple[int, int] | None = None) -> None:
         with self._lock:
             job = self._current(token)
             if job.cancel.is_set():
@@ -220,6 +221,11 @@ class ExportProgress:
                 raise ValueError("Invalid export percent")
             mapped = (item_percent if job.kind == "single" else
                       (90 * (job.index * 100 + item_percent)) // (job.total * 100))
+            if position is not None:
+                current, total = position
+                if job.kind != "single" or not 1 <= current <= total:
+                    raise ValueError("Invalid production progress position")
+                job.index, job.total = current - 1, total
             job.percent = max(job.percent, mapped)
             job.stage = stage
             # Keep the last measured count while switching to PCM/OTIO steps.

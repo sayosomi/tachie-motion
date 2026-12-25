@@ -24,7 +24,8 @@ class ProductionProgress:
     def update(self, token, stage, percent, frames=0, frame_total=0):
         value = 3 + 90 * ((self.index - 1) * 100 + percent) // (100 * self.total)
         self.registry.update(token, f"{self.index}/{self.total}　{self.label}　{stage}",
-                             value, frames, frame_total, reset_frames=not frame_total)
+                             value, frames, frame_total, reset_frames=not frame_total,
+                             position=(self.index, self.total))
 
     def frame(self, written, total):
         self.update(self.token, "待機MOVを生成中", 20 + 55 * written // total, written, total)
