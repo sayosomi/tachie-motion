@@ -92,9 +92,8 @@ export default function ProductionWorkspace({
     const epoch = projectEpoch.current;
     if (!active || !snapshot || busy || locked.current ||
         (lastCheck.current?.snapshot === snapshot && lastCheck.current.epoch === epoch)) return;
-    // Never disable inputs during background checks. A blur commit, save or
-    // project replacement invalidates this result and starts from the latest state.
-    const updates = expressionUpdates(project, snapshot);
+    // Only the cast is checked. Unfinished naming fields must not invalidate a profile.
+    const updates = expressionUpdates(project.characters, snapshot);
     const checked = { snapshot, epoch };
     if (!updates.length) {
       lastCheck.current = checked;
@@ -102,7 +101,7 @@ export default function ProductionWorkspace({
     }
     let cancelled = false;
     void (async () => {
-      let next = project;
+      let next = project.characters;
       const failures: string[] = [];
       for (const update of updates) {
         try { next = await update(next); }
@@ -112,11 +111,12 @@ export default function ProductionWorkspace({
       if (locked.current) return;
       assertCurrentLibrary(snapshot);
       lastCheck.current = checked;
-      setProject(next);
+      setProject(current => current.characters === project.characters
+        ? { ...current, characters: next } : current);
       if (failures.length) setError("表情を追加できませんでした。" + failures.join("　"));
     })().catch(error => { if (!cancelled) setError(reason(error)); });
     return () => { cancelled = true; };
-  }, [active, busy, library.snapshot, project]);
+  }, [active, busy, library.snapshot, project.characters, projectEpoch.current]);
 
   const pendingSpeakers = project.wavs.filter(unassigned);
 

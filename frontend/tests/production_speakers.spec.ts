@@ -119,8 +119,24 @@ test("new expressions join the cast without replacing existing selections", asyn
   await card.locator(".actions summary").click();
   await card.getByRole("button", { name: "複製" }).click();
   await expect(page.getByRole("textbox", { name: "名前", exact: true })).toHaveValue(/コピー/);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let checks = 0;
+  await page.route("**/api/psd", async route => {
+    checks++;
+    await gate;
+    await route.fallback();
+  });
   await page.getByRole("navigation").getByText("制作").click();
+  await expect.poll(() => checks).toBe(1);
+  await page.locator(".shared summary").click();
+  const title = page.getByLabel("制作プロジェクト名");
+  await title.fill("");
+  await title.pressSequentially("newtitle");
+  release();
   await expect(presets.first().locator("option")).toHaveCount(2);
+  expect(checks).toBe(1);
+  await expect(title).toHaveValue("newtitle");
   await expect(presets.first()).toHaveValue(original);
   const [added] = await presets.nth(1).selectOption({ index: 1 });
   const saved = await save(page);

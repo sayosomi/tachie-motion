@@ -1,18 +1,18 @@
 import type { CatalogSnapshot } from "./characterDraftCatalog";
 import { profileFromDraft, verifyProfile } from "./characterLibrary";
 import type { NextProjectFile } from "./multiProjectFile";
-import { checkedProductionEdit } from "./multiProjectEditing";
+import { parseCharacterProfile } from "./characterProfile";
 
 const key = (name: string) => name.trim().normalize("NFC").toLocaleLowerCase();
 
 // Production owns its existing presets, defaults, and animation references.
-export function expressionUpdates(project: NextProjectFile, snapshot: CatalogSnapshot) {
-  return project.characters.flatMap(character => {
+export function expressionUpdates(characters: NextProjectFile["characters"], snapshot: CatalogSnapshot) {
+  return characters.flatMap(character => {
     const group = snapshot.catalog.groups.find(g => g.id === character.id);
     const { source, collection } = character.profile;
     const ids = new Set(collection.items.map(p => p.id));
     if (!group?.draft || !group.draft.collection.items.some(p => !ids.has(p.id))) return [];
-    return [async (current: NextProjectFile) => {
+    return [async (current: NextProjectFile["characters"]) => {
       const incoming = profileFromDraft(group);
       if (source.path !== incoming.source.path || source.fingerprint !== incoming.source.fingerprint ||
           JSON.stringify(source.layerPaths) !== JSON.stringify(incoming.source.layerPaths)) {
@@ -37,10 +37,9 @@ export function expressionUpdates(project: NextProjectFile, snapshot: CatalogSna
         ...(mouth?.length || eyes?.length ? { motionGroups: { mouth: mouth ?? [], eyes } } : {}),
         items: [...collection.items, ...additions],
       } };
-      const next = checkedProductionEdit({ ...current, characters: current.characters.map(c =>
-        c.id === character.id ? { ...c, profile } : c) });
-      await verifyProfile(profile);
-      return next;
+      const verified = parseCharacterProfile(JSON.stringify(profile));
+      await verifyProfile(verified);
+      return current.map(c => c.id === character.id ? { ...c, profile: verified } : c);
     }];
   });
 }
