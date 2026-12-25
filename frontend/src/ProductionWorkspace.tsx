@@ -204,7 +204,7 @@ export default function ProductionWorkspace({
   return <main className="app utterance-workspace production-workspace">
     <div className="production-title">
       <h1>制作プロジェクト <small>v5</small></h1>
-    <ProductionProjectFiles project={project} disabled={busy}
+    <ProductionProjectFiles active={active} project={project} disabled={busy}
       onBusyChange={lock} onRestore={(next) => {
         projectEpoch.current++;
         setProject(next);
@@ -213,7 +213,9 @@ export default function ProductionWorkspace({
         setStatus("");
       }} />
 
-    <ProductionExport key={projectEpoch.current} project={project} disabled={busy} begin={begin} finish={() => lock(false)} />
+    <ProductionExport key={projectEpoch.current} project={project} disabled={busy}
+      setFolder={outputDir => setProject(current => ({ ...current, outputDir }))}
+      begin={begin} finish={() => lock(false)} />
     </div>
     <details className="shared">
       <summary>制作設定　<small>{project.naming.projectName}　·　{project.fps} fps　·　間隔 {project.waitSeconds} 秒</small></summary>

@@ -27,7 +27,7 @@ function profile(path: string, prefix: string) {
   };
 }
 
-type Probe = { saved: string[]; mode: "ok" | "fail" | "cancel"; aborts: number };
+type Probe = { picks?: number; saved: string[]; mode: "ok" | "fail" | "cancel"; aborts: number };
 type Mock = { identity: string; missingPsd: string | null; psdFingerprint: string };
 
 async function setup(page: Page): Promise<Mock> {
@@ -37,6 +37,7 @@ async function setup(page: Page): Promise<Mock> {
     (window as Window & { __productionProbe: Probe }).__productionProbe = probe;
     Object.defineProperty(window, "showSaveFilePicker", { configurable: true,
       value: async () => {
+        probe.picks = (probe.picks ?? 0) + 1;
         if (probe.mode === "cancel") throw new DOMException("cancelled", "AbortError");
         return { name: "production.json", createWritable: async () => ({
           write: async (text: string) => {
@@ -462,13 +463,13 @@ test("production exports current WAV order to a separately selected directory", 
   await page.locator("#production-output").fill("/tmp");
   await page.getByRole("button", { name: "全員分を書き出す" }).click();
   await expect(page.locator(".production-export [role=status]")).toContainText("/tmp/new/project.otio");
-  expect(submitted).toEqual({ project: before, output_dir: "/tmp", progress_id: expect.any(String), character_id: null, reuse: true });
+  expect(submitted).toEqual({ project: { ...before, outputDir: "/tmp" }, output_dir: "/tmp", progress_id: expect.any(String), character_id: null, reuse: true });
   await expect(page.locator(".production-export [role=status]")).toContainText("OTIOのみ更新");
   await page.getByLabel("書き出すキャラ").selectOption("a");
   await page.getByLabel("変更分だけ生成").uncheck();
   await page.getByRole("button", { name: "あんこを書き出す" }).click();
-  await expect.poll(() => submitted).toEqual({ project: before, output_dir: "/tmp", progress_id: expect.any(String), character_id: "a", reuse: false });
-  expect(await save(page)).toEqual(before);
+  await expect.poll(() => submitted).toEqual({ project: { ...before, outputDir: "/tmp" }, output_dir: "/tmp", progress_id: expect.any(String), character_id: "a", reuse: false });
+  expect(await save(page)).toEqual({ ...before, outputDir: "/tmp" });
 });
 
 test("production shows live progress until publication completes", async ({ page }) => {
@@ -495,4 +496,37 @@ test("production shows live progress until publication completes", async ({ page
   } finally { release(); }
   await expect(page.locator(".production-export [role=status]")).toContainText("100%");
   await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("production shortcut writes the current folder and resets its file handle on import", async ({ page }) => {
+  await setup(page);
+  await start(page);
+  const probe = () => page.evaluate(() => (window as Window & { __productionProbe: Probe }).__productionProbe);
+  await page.locator(".production-export > summary").click();
+  await page.locator("#production-output-advanced summary").click();
+  const folder = page.locator("#production-output");
+  await folder.fill("/tmp/映像 A");
+  await page.keyboard.press("Meta+s");
+  await expect.poll(async () => (await probe()).saved.length).toBe(1);
+  const first = JSON.parse((await probe()).saved[0]);
+  expect(first.outputDir).toBe("/tmp/映像 A");
+  await folder.fill("/tmp/B");
+  await page.keyboard.press("Control+s");
+  await expect.poll(async () => (await probe()).saved.length).toBe(2);
+  expect((await probe()).picks).toBe(1);
+  expect(JSON.parse((await probe()).saved[1]).outputDir).toBe("/tmp/B");
+  await load(page, { ...first, outputDir: "relative" });
+  await expect(page.getByText(/書き出し先にはフォルダの絶対パス/)).toBeVisible();
+  await expect(folder).toHaveValue("/tmp/B");
+  page.on("dialog", dialog => dialog.accept());
+  await load(page, first);
+  await expect(folder).toHaveValue("/tmp/映像 A");
+  await page.keyboard.press("Meta+s");
+  await expect.poll(async () => (await probe()).picks).toBe(2);
+  delete first.outputDir;
+  await load(page, first);
+  await expect(folder).toHaveValue("");
+  await page.getByRole("button", { name: "キャラクター", exact: true }).click();
+  await page.keyboard.press("Control+s");
+  expect((await probe()).saved).toHaveLength(3);
 });

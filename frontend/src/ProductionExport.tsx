@@ -5,12 +5,13 @@ import { serializeNextProjectFile, type NextProjectFile } from "./multiProjectFi
 type Props = {
   project: NextProjectFile;
   disabled: boolean;
+  setFolder: (path: string) => void;
   begin: () => boolean;
   finish: () => void;
 };
 
-export default function ProductionExport({ project, disabled, begin, finish }: Props) {
-  const [folder, setFolder] = useState("");
+export default function ProductionExport({ project, disabled, begin, finish, setFolder }: Props) {
+  const folder = project.outputDir ?? "";
   const [token, setToken] = useState("");
   const running = !!token;
   const [progress, setProgress] = useState<{

@@ -65,6 +65,7 @@ export type NextProjectFile = {
   characters: ProductionCharacter[];
   selectedWavId: string | null;
   naming: ProductionNaming;
+  outputDir?: string;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -127,7 +128,11 @@ function assertProject(value: unknown): asserts value is NextProjectFile {
     throw new Error("未対応の制作プロジェクトJSON形式・バージョンです");
   }
   fields(value, ["format", "version", "fps", "waitSeconds", "exportResolution",
-    "openingWait", "wavs", "characters", "selectedWavId", "naming"]);
+    "openingWait", "wavs", "characters", "selectedWavId", "naming",
+    ...(Object.hasOwn(value, "outputDir") ? ["outputDir"] : [])]);
+  if (Object.hasOwn(value, "outputDir") && value.outputDir !== "" && !absolutePath(value.outputDir)) {
+    throw new Error("書き出し先にはフォルダの絶対パスを指定してください");
+  }
   if (value.fps !== 24 && value.fps !== 30 && value.fps !== 60) {
     throw new Error("プロジェクト共通FPSが不正です");
   }
