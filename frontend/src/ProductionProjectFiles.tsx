@@ -21,7 +21,7 @@ type Staged = {
 
 type Props = {
   active: boolean;
-  project: NextProjectFile;
+  projectForSave: () => NextProjectFile | null;
   disabled: boolean;
   onBusyChange: (busy: boolean) => void;
   onRestore: (next: NextProjectFile) => void;
@@ -43,7 +43,7 @@ function why(error: unknown): string {
 
 /** v5-only production load/save. Legacy v4 is not supported or converted. */
 export default function ProductionProjectFiles({
-  active, project, disabled, onBusyChange, onRestore,
+  active, projectForSave, disabled, onBusyChange, onRestore,
 }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const operation = useRef(false);
@@ -80,6 +80,13 @@ export default function ProductionProjectFiles({
   });
 
   async function save(quick = false) {
+    if (disabled || operation.current) return;
+    const project = projectForSave();
+    if (!project) {
+      setStatus("");
+      setError("入力に誤りがあるため保存しませんでした。");
+      return;
+    }
     if (!begin()) return;
     try {
       // Validation is synchronous; native file picker must retain the click activation.

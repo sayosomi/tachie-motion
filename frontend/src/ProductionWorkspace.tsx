@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import ProductionExport from "./ProductionExport";
 import { expressionUpdates } from "./productionExpressions";
 import { addLibraryCharacter, assertCurrentLibrary, inferSpeakers, unassigned } from "./productionSpeakers";
@@ -75,6 +76,7 @@ export default function ProductionWorkspace({
     lock(false);
   }
 
+  const rejectedEdit = useRef(false);
   function edit(next: NextProjectFile): boolean {
     if (locked.current) return false;
     try {
@@ -82,9 +84,19 @@ export default function ProductionWorkspace({
       setError("");
       return true;
     } catch (failure) {
+      rejectedEdit.current = true;
       setError(reason(failure));
       return false;
     }
+  }
+
+  function projectForSave() {
+    if (locked.current) return null;
+    rejectedEdit.current = false;
+    // Names and wait overrides commit on blur. Keep the picker in this key event.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLInputElement) flushSync(() => focused.blur());
+    return rejectedEdit.current ? null : latestProject.current;
   }
 
   const latestProject = useRef(project);
@@ -204,7 +216,7 @@ export default function ProductionWorkspace({
   return <main className="app utterance-workspace production-workspace">
     <div className="production-title">
       <h1>制作プロジェクト <small>v5</small></h1>
-    <ProductionProjectFiles active={active} project={project} disabled={busy}
+    <ProductionProjectFiles active={active} projectForSave={projectForSave} disabled={busy}
       onBusyChange={lock} onRestore={(next) => {
         projectEpoch.current++;
         setProject(next);

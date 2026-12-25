@@ -530,3 +530,30 @@ test("production shortcut writes the current folder and resets its file handle o
   await page.keyboard.press("Control+s");
   expect((await probe()).saved).toHaveLength(3);
 });
+
+test("shortcut commits focused production inputs and refuses invalid drafts", async ({ page }) => {
+  await setup(page);
+  await start(page);
+  await addCharacter(page, firstPsd, "a", "あんこ");
+  await addWav(page);
+  await save(page);
+  await page.locator(".cast summary").click();
+  await page.locator(".opening summary").click();
+  const saved = () => page.evaluate(() => (window as Window & { __productionProbe: Probe }).__productionProbe.saved);
+  let count = 1;
+  for (const [name, value] of [[/^キャラ名:/, "更新"], [/^個別秒数:/, "1.25"], [/^冒頭の個別秒数/, "2"]] as const) {
+    const input = page.getByRole("textbox", { name });
+    await input.fill(value);
+    await input.press("Meta+s");
+    await expect.poll(async () => (await saved()).length).toBe(++count);
+  }
+  const result = JSON.parse((await saved()).at(-1)!);
+  expect(result.characters[0].name).toBe("更新");
+  expect(result.openingWait.secondsOverride).toBe("2");
+  expect(result.wavs[0].waitSecondsOverride).toBe("1.25");
+  const bad = page.getByRole("textbox", { name: /^個別秒数:/ });
+  await bad.fill("abc");
+  await bad.press("Control+s");
+  await expect(page.getByText("入力に誤りがあるため保存しませんでした。")).toBeVisible();
+  expect(await saved()).toHaveLength(count);
+});
