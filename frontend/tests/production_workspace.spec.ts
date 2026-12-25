@@ -405,3 +405,18 @@ test("waveform failures leave timing editable and rejected waits revert to commi
   expect(result.openingWait.secondsOverride).toBe("1.25");
   expect(result.wavs[0].waitSecondsOverride).toBe("1.25");
 });
+
+test("moving focus to another row preserves the wait committed by blur", async ({ page }) => {
+  await setup(page);
+  await start(page);
+  await addCharacter(page, firstPsd, "a", "あんこ");
+  await addWav(page, "/tmp/one.wav");
+  await addWav(page, "/tmp/two.wav");
+  const rows = page.locator("[data-production-wav-id]");
+  await rows.last().getByRole("textbox", { name: /個別秒数/ }).fill("1.25");
+  await rows.first().getByRole("combobox", { name: /初期プリセット/ }).focus();
+  await expect(rows.first()).toHaveAttribute("aria-selected", "true");
+  const project = await save(page);
+  expect(project.selectedWavId).toBe(project.wavs[0].id);
+  expect(project.wavs[1].waitSecondsOverride).toBe("1.25");
+});

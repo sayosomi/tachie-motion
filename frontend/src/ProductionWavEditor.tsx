@@ -12,6 +12,7 @@ type Props = {
   active: boolean;
   project: NextProjectFile;
   disabled: boolean;
+  onSelectWav: (id: string) => void;
   onEdit: (next: NextProjectFile) => boolean;
 };
 
@@ -26,7 +27,7 @@ function changeAnimation(
     }) };
 }
 
-export default function ProductionWavEditor({ active, project, disabled, onEdit }: Props) {
+export default function ProductionWavEditor({ active, project, disabled, onSelectWav, onEdit }: Props) {
   const current = project.wavs.find((entry) => entry.id === project.selectedWavId);
   const [characterId, setCharacterId] = useState<string>();
   const focused = project.characters.find(c => c.id === characterId)
@@ -99,7 +100,7 @@ export default function ProductionWavEditor({ active, project, disabled, onEdit 
       </>}
     </details>
     {!!project.wavs.length && <ProductionMatrix project={project} disabled={disabled}
-      characterId={focused?.id} onEdit={onEdit} onFocusCharacter={setCharacterId}
+      characterId={focused?.id} onSelectWav={onSelectWav} onEdit={onEdit} onFocusCharacter={setCharacterId}
       onPreset={(wavId, id, presetId) => {
         const next = changeAnimation(project, id, wavId, old => ({ ...old, presetId }));
         if (onEdit({ ...next, selectedWavId: wavId })) setCharacterId(id);

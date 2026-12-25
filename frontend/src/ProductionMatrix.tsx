@@ -6,13 +6,14 @@ type Props = {
   project: NextProjectFile;
   disabled: boolean;
   characterId?: string;
+  onSelectWav: (id: string) => void;
   onEdit: (next: NextProjectFile) => boolean;
   onFocusCharacter: (id: string) => void;
   onPreset: (wavId: string, characterId: string, presetId: string) => void;
 };
 
 export default function ProductionMatrix({
-  project, disabled, characterId, onEdit, onFocusCharacter, onPreset,
+  project, disabled, characterId, onSelectWav, onEdit, onFocusCharacter, onPreset,
 }: Props) {
   const animations = new Map(project.characters.map(character => [
     character.id, new Map(character.animations.map(a => [a.wavId, a])),
@@ -55,7 +56,7 @@ export default function ProductionMatrix({
           <button type="button" className="secondary"
             aria-pressed={project.selectedWavId === wav.id}
             disabled={disabled}
-            onClick={() => onEdit({ ...project, selectedWavId: wav.id })}>
+            onClick={() => onSelectWav(wav.id)}>
             {index + 1} {wavFilename(wav.wavPath)}
           </button>
         </td>
@@ -76,9 +77,8 @@ export default function ProductionMatrix({
               aria-label={"初期プリセット: " + character.id + " / " + wav.id}
               value={animation.presetId}
               onFocus={() => {
-                if (project.selectedWavId === wav.id || onEdit({ ...project, selectedWavId: wav.id })) {
-                  onFocusCharacter(character.id);
-                }
+                if (project.selectedWavId !== wav.id) onSelectWav(wav.id);
+                onFocusCharacter(character.id);
               }}
               onChange={event => onPreset(wav.id, character.id, event.target.value)}>
               {character.profile.collection.items.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}

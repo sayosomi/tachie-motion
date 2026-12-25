@@ -246,7 +246,12 @@ export default function ProductionWorkspace({
         onSelected={(path) => addWav(path, true)}
         onApply={() => { void addWav(wavPath); }} applyLabel="WAVを登録" />
     </section>
-    <ProductionWavEditor active={active} key={projectEpoch.current} project={project} disabled={busy} onEdit={edit} />
+    <ProductionWavEditor active={active} key={projectEpoch.current} project={project} disabled={busy}
+      onSelectWav={id => {
+        // Focus can follow a wait field's blur in the same render batch.
+        if (!locked.current) setProject(latest => latest.wavs.some(w => w.id === id)
+          ? { ...latest, selectedWavId: id } : latest);
+      }} onEdit={edit} />
     {status && <p role="status" className="hint">{status}</p>}
     {error && <p role="alert" className="hint warning">{error}</p>}
   </main>;
