@@ -1,7 +1,7 @@
 """Dedicated 127.0.0.1:8766 service; never forwarded by Tailscale Serve.
 
 This service is intentionally NOT mounted on the public/tailnet Web API.
-Access requires a browser request from the local 8765 UI, with exact
+Access requires a browser request from the configured local UI, with exact
 Host/Origin and a non-simple JSON POST header (CSRF protection).
 """
 
@@ -15,8 +15,16 @@ from typing import Literal
 from tachie_motion.web.native_picker import PickerUnavailable, choose_local_source
 
 PORT = 8766
-ORIGINS = frozenset(("http://127.0.0.1:8765", "http://localhost:8765"))
+
+
+def editor_origins(port: int) -> frozenset[str]:
+    if port not in (8765, 8768):
+        raise ValueError("Unsupported local editor port")
+    return frozenset((f"http://127.0.0.1:{port}", f"http://localhost:{port}"))
+
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.state.editor_origins = editor_origins(8765)
 dialog_lock = asyncio.Lock()
 
 
@@ -33,7 +41,7 @@ async def only_local_editor(request: Request, call_next):
     if not request.client or request.client.host != "127.0.0.1":
         return JSONResponse({"detail": "Remote picker requests are forbidden"}, status_code=403)
     origin = request.headers.get("origin")
-    if origin not in ORIGINS:
+    if origin not in app.state.editor_origins:
         return JSONResponse({"detail": "Local editor origin required"}, status_code=403)
     cors = {"Access-Control-Allow-Origin": origin, "Vary": "Origin"}
     if request.method == "OPTIONS" and request.url.path == "/pick":

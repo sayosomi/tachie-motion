@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createPreset } from "../src/presetModel";
 import { serializeCharacterProfile } from "../src/characterProfile";
-import { aPath, bPath, catalog, createGroup, legacyKey, loadPsd, mocks, response, selectGroup } from "./characterGroupFixtures";
+import { aPath, bPath, catalog, createGroup, legacyKey, loadPsd, mocks, response } from "./characterGroupFixtures";
 
 for (const screen of ["セリフ", "制作（試作）"]) {
   test(`pending rename requires confirmation before leaving for ${screen}`, async ({ page }) => {
@@ -47,8 +47,8 @@ for (const source of ["PSD", "JSON"]) {
       });
     }
     const request = await pending;
-    await createGroup(page, "C");
-    await selectGroup(page, "従来の単一キャラ");
+    await page.getByRole("button", { name: "制作（試作）" }).click();
+    await page.getByRole("button", { name: "プリセット", exact: true }).click();
     await loadPsd(page, bPath);
     await page.getByRole("button", { name: "＋ 作成" }).click();
     await page.locator("#preset-name").fill("新規編集");

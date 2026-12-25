@@ -41,7 +41,7 @@ function rememberDirectory(kind: PickerKind, selectedPath: string) {
 }
 
 const localEditor = (location.hostname === "127.0.0.1" || location.hostname === "localhost") &&
-  location.protocol === "http:" && location.port === "8765";
+  location.protocol === "http:" && ["8765", "8768"].includes(location.port);
 
 export default function NativeFilePicker({
   id, kind, label, value, disabled = false, multiple = false,

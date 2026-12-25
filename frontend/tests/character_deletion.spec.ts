@@ -8,7 +8,8 @@ test("confirmed group removal preserves other drafts and clears only the removed
   await loadPsd(page, aPath);
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
   const legacy = await page.evaluate(k => localStorage.getItem(k), legacyKey);
-  await createGroup(page, "A", true);
+  await createGroup(page, "A");
+  await loadPsd(page, aPath);
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
   const first = await catalog(page);
   await createGroup(page, "B");
@@ -94,12 +95,25 @@ test("late PSD response cannot revive a deleted group or overwrite its namesake"
   expect(await catalog(page)).toEqual(saved);
 });
 
+async function importSameProfile(page: import("@playwright/test").Page) {
+  const { path, fingerprint, collection } = (await catalog(page)).groups[0].draft;
+  await createGroup(page, "B");
+  const profile = { format: "tachie-motion-character-profile", version: 2,
+    source: { path, fingerprint, layerPaths: ["0", "1"] }, collection };
+  await expect(page.locator("#character-profile-file")).toBeEnabled();
+  await page.locator("#character-profile-file").setInputFiles({
+    name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(profile)),
+  });
+  await expect(page.locator("[data-preset-id]")).toHaveCount(1);
+}
+
 test("history failure after deletion keeps the committed selection editable even with shared preset IDs", async ({ page }) => {
   await mocks(page);
   await page.goto("/");
+  await createGroup(page, "A");
   await loadPsd(page, aPath);
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
-  await createGroup(page, "A", true);
+  await importSameProfile(page);
   await page.getByRole("button", { name: "詳細を編集" }).click();
   await expect(page.locator("#preset-name")).toBeVisible();
   await page.evaluate(() => {
@@ -108,26 +122,24 @@ test("history failure after deletion keeps the committed selection editable even
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "キャラを削除" }).click();
   await expect(page.getByRole("alert")).toContainText("変更は保存しました");
-  await expect(page.getByRole("button", { name: "従来の単一キャラ", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "A", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
-  expect((await catalog(page)).groups).toEqual([]);
+  expect((await catalog(page)).groups).toHaveLength(1);
   await page.getByRole("button", { name: "制作（試作）" }).click();
   await page.getByRole("button", { name: "プリセット", exact: true }).click();
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
-  await createGroup(page, "B");
-  expect((await catalog(page)).groups[0].name).toBe("B");
+  await createGroup(page, "C");
+  expect((await catalog(page)).groups[1].name).toBe("C");
 });
 
 test("back selects a detail only for the character that created the history entry", async ({ page }) => {
   await mocks(page);
   await page.goto("/");
+  await createGroup(page, "A");
   await loadPsd(page, aPath);
   const cards = page.locator("[data-preset-id]");
   await expect(cards).toHaveCount(1);
-  await createGroup(page, "A", true);
-  await page.getByRole("button", { name: "従来の単一キャラ", exact: true }).click();
-  await expect(cards).toHaveCount(1);
-  await createGroup(page, "B", true);
+  await importSameProfile(page);
   await page.getByRole("button", { name: "詳細を編集" }).click();
   const detail = page.url();
   await page.getByRole("button", { name: "← 一覧へ" }).click();

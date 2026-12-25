@@ -30,8 +30,8 @@ async function loadPsd(page: Page, path: string) {
   await page.locator("#preset-psd-path").fill(path);
   await page.getByRole("button", { name: "読み込む", exact: true }).click();
 }
-async function createGroup(page: Page, name: string, copy = false) {
-  await page.getByRole("button", { name: copy ? "従来のプリセットをキャラ登録" : "＋ キャラ追加", exact: true }).click();
+async function createGroup(page: Page, name: string) {
+  await page.getByRole("button", { name: "＋ キャラ追加", exact: true }).click();
   await page.getByRole("textbox", { name: "キャラ管理の名前" }).fill(name);
   await page.getByRole("button", { name: "確定", exact: true }).click();
   await expect(page.getByRole("group", { name: "編集するキャラ" })

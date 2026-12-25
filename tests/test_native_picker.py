@@ -186,6 +186,18 @@ class PickerApiTests(unittest.TestCase):
         return self.client.post("/pick", json={"kind": kind},
             headers={"Origin": self.origin, "X-Tachie-Picker": "1", **(headers or {})})
 
+    def test_alternate_editor_port_is_exclusive_and_opt_in(self):
+        from tachie_motion.web.picker_app import app, editor_origins
+        alternate = "http://127.0.0.1:8768"
+        def health(origin):
+            return self.client.get("/health", headers={"Origin": origin}).status_code
+        self.assertEqual(health(alternate), 403)
+        with patch.object(app.state, "editor_origins", editor_origins(8768)):
+            self.assertEqual(health(alternate), 200)
+            self.assertEqual(health(self.origin), 403)
+            self.assertEqual(health("http://127.0.0.1:8767"), 403)
+            self.assertEqual(health("https://example.ts.net:8768"), 403)
+
     def test_authorized_and_cancelled_pick(self):
         with patch("tachie_motion.web.picker_app.choose_local_source",
             return_value={"status": "selected", "path": "/tmp/test.psd"}) as choose:

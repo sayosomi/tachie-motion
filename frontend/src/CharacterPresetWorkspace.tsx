@@ -2,7 +2,7 @@ import { presetUrl } from "./presetNavigation";
 import { type Ref, useImperativeHandle, useEffect, useRef, useState } from "react";
 import PresetWorkspace from "./PresetWorkspace";
 import type { UtteranceItem } from "./utteranceItems";
-import { readPresetDraft, type PresetDraftStore } from "./presetDraftStorage";
+import type { PresetDraftStore } from "./presetDraftStorage";
 import {
   CHARACTER_DRAFT_CATALOG_KEY, addCharacterDraftGroup, commitCharacterDraftCatalog,
   readCharacterDraftCatalog, removeCharacterDraftGroup, renameCharacterDraftGroup, selectCharacterDraftGroup,
@@ -32,7 +32,7 @@ export default function CharacterPresetWorkspace(props: Props) {
   const [snapshot, setSnapshot] = useState<CatalogSnapshot | null>(null);
   const [access, setAccess] = useState<"loading" | "ready" | "unavailable">("loading");
   const [error, setError] = useState("");
-  const [form, setForm] = useState<"add" | "copy" | "rename" | null>(null);
+  const [form, setForm] = useState<"add" | "rename" | null>(null);
   const [name, setName] = useState("");
 
   useEffect(() => {
@@ -41,7 +41,7 @@ export default function CharacterPresetWorkspace(props: Props) {
     const abort = new AbortController();
     if (!navigator.locks) {
       setAccess("unavailable");
-      setError("このブラウザはキャラ別プリセットの排他編集に対応していません。従来の単一キャラ編集は利用できます。");
+      setError("このブラウザはキャラ別プリセットの排他編集に対応していません。");
       return;
     }
     // All new-catalog writers in the UI take the same origin-scoped Web Lock.
@@ -50,7 +50,12 @@ export default function CharacterPresetWorkspace(props: Props) {
       { mode: "exclusive", signal: abort.signal }, async () => {
         if (disposed) return;
         try {
-          const loaded = readCharacterDraftCatalog(localStorage);
+          let loaded = readCharacterDraftCatalog(localStorage);
+          const first = loaded.catalog.groups[0];
+          if (first && !loaded.catalog.selectedId) {
+            loaded = commitCharacterDraftCatalog(localStorage, loaded.raw,
+              selectCharacterDraftGroup(loaded.catalog, first.id));
+          }
           ownsLock.current = true;
           snapshotRef.current = loaded;
           setSnapshot(loaded);
@@ -145,14 +150,14 @@ export default function CharacterPresetWorkspace(props: Props) {
 
   useImperativeHandle(props.ref, () => ({ confirmLeave: confirmDiscardPendingName }));
 
-  function startForm(mode: "add" | "copy" | "rename") {
+  function startForm(mode: "add" | "rename") {
     if (form === mode || !confirmDiscardPendingName()) return;
     setName(mode === "rename" ? selected?.name ?? "" : "");
     setForm(mode);
     setError("");
   }
 
-  function switchGroup(id: string | null) {
+  function switchGroup(id: string) {
     if (snapshot?.catalog.selectedId === id || !confirmDiscardPendingName()) return;
     if (change((catalog) => selectCharacterDraftGroup(catalog, id))) {
       setName("");
@@ -173,10 +178,8 @@ export default function CharacterPresetWorkspace(props: Props) {
   function submit() {
     const ok = change((catalog) => {
       if (form === "rename" && scope) return renameCharacterDraftGroup(catalog, scope, name);
-      if (form !== "add" && form !== "copy") throw new Error("キャラ追加操作が不正です");
-      const copied = form === "copy" ? readPresetDraft() : null;
-      if (form === "copy" && !copied) throw new Error("コピーする従来のプリセットがありません");
-      return addCharacterDraftGroup(catalog, crypto.randomUUID(), name, copied);
+      if (form !== "add") throw new Error("キャラ追加操作が不正です");
+      return addCharacterDraftGroup(catalog, crypto.randomUUID(), name);
     });
     if (ok) { setName(""); setForm(null); }
   }
@@ -188,8 +191,6 @@ export default function CharacterPresetWorkspace(props: Props) {
         <div className="input-row">
           <button type="button" className="secondary" disabled={access !== "ready"}
             onClick={() => startForm("add")}>＋ キャラ追加</button>
-          {!scope && <button type="button" className="secondary" disabled={access !== "ready"}
-            onClick={() => startForm("copy")}>従来のプリセットをキャラ登録</button>}
           {scope && <button type="button" className="secondary" disabled={access !== "ready"}
             onClick={() => startForm("rename")}>キャラ名変更</button>}
           {scope && <button type="button" className="secondary" disabled={!!form || access !== "ready"}
@@ -197,9 +198,7 @@ export default function CharacterPresetWorkspace(props: Props) {
         </div>
       </div>
       {access === "loading" && <p className="hint">キャラ別設定の編集ロックを確認中です。別タブで編集中の場合は、そのタブを閉じてください。</p>}
-      {snapshot && <div className="input-row" role="group" aria-label="編集するキャラ">
-        <button type="button" aria-pressed={!scope}
-          onClick={() => switchGroup(null)}>従来の単一キャラ</button>
+      {!!snapshot?.catalog.groups.length && <div className="input-row" role="group" aria-label="編集するキャラ">
         {snapshot.catalog.groups.map((group) => <button type="button" key={group.id}
           aria-pressed={group.id === scope}
           onClick={() => switchGroup(group.id)}>{group.name}</button>)}
@@ -213,11 +212,12 @@ export default function CharacterPresetWorkspace(props: Props) {
         <button type="button" className="secondary" onClick={() => setForm(null)}>キャンセル</button>
       </form>}
       {error && <p role="alert" className="hint warning">{error}</p>}
-      {access !== "loading" && (!scope
-        ? <p className="hint">従来の「セリフ」画面用の単一キャラです。複数キャラを編集する場合はキャラを追加し、別々にPSDを読み込んでください。</p>
-        : <p className="hint">{selected?.name} のプリセットを編集中。別キャラの設定は変更しません。</p>)}
+      {selected && <p className="hint">{selected.name} のプリセットを編集中。別キャラの設定は変更しません。</p>}
+      {access === "ready" && !scope && !form &&
+        <p className="hint">「＋ キャラ追加」で名前を登録してから、キャラごとにPSDを読み込めます。</p>}
     </section>
-    {access !== "loading" && <PresetWorkspace key={scope ? "character:" + scope : "legacy"}
+    {(scope || snapshot?.raw === null || access === "unavailable") &&
+      <PresetWorkspace key={scope ? "character:" + scope : "initial"}
       utterances={scope ? noUtterances : props.utterances}
       isWavRegistrationPending={scope ? noPendingWavs : props.isWavRegistrationPending}
       characterId={scope ?? null} draftStore={draftStore} />}

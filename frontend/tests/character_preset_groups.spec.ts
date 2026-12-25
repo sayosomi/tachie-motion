@@ -12,7 +12,14 @@ test("two named PSD groups preserve all presets, stable IDs and legacy draft acr
   await page.getByRole("button", { name: "← 一覧へ" }).click();
   await expect(page.locator("[data-preset-id]")).toHaveCount(2);
   const legacy = await page.evaluate((k) => localStorage.getItem(k), legacyKey);
-  await createGroup(page, "あんこ", true);
+  await expect(page.getByRole("button", { name: /^従来の/ })).toHaveCount(0);
+  await createGroup(page, "あんこ");
+  await expect(page.locator("[data-preset-id]")).toHaveCount(0);
+  await loadPsd(page, aPath);
+  await page.getByRole("button", { name: "＋ 作成" }).click();
+  await page.locator("#preset-name").fill("笑顔A");
+  await page.locator("#preset-name").press("Tab");
+  await page.getByRole("button", { name: "← 一覧へ" }).click();
   await expect(page.locator("[data-preset-id]")).toHaveCount(2);
   const first = (await catalog(page)).groups[0];
   expect(first.draft.path).toBe(aPath);
