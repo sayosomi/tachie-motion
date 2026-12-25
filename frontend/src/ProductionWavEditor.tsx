@@ -1,3 +1,4 @@
+import { useProductionLab } from "./useProductionLab";
 import { useState } from "react";
 import ProductionMatrix, { type Speakers } from "./ProductionMatrix";
 import ProductionAudio from "./ProductionAudio";
@@ -33,6 +34,8 @@ export default function ProductionWavEditor({ active, speakers, project, disable
   const [characterId, setCharacterId] = useState<string>();
   const focused = project.characters.find(c => c.id === characterId)
     ?? project.characters.find(c => c.id === current?.speakerId) ?? project.characters[0];
+
+  const lab = useProductionLab(active && current?.speakerId ? current : undefined);
 
   function setWaitPreset(charId: string, wavId: string, presetId: string) {
     onEdit({
@@ -141,9 +144,14 @@ export default function ProductionWavEditor({ active, speakers, project, disable
                 <option value="auto">自動（LAB判定）</option>
                 <option value="none">なし</option>
                 <option value="open">open</option>
-                <option value="aiueo">aiueo</option>
+                <option value="aiueo" disabled={lab?.status !== "valid"}>aiueo</option>
               </select>
             </label>
+            {current.speakerId === character.id && <small>
+              {!lab ? "LAB確認中…" : lab.status === "valid" ? "LABあり · 自動時はaiueo" :
+                lab.status === "missing" ? "LABなし · 自動時はopen" :
+                lab.status === "invalid" ? "LABが不正です · " + (lab.reason ?? "") : "LABを確認できません"}
+            </small>}
           </div>
           <div className="project-edit-section">
             <span>プリセット変更点（PCMサンプル位置）</span>

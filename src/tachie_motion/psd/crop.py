@@ -67,4 +67,10 @@ def scale_crop(path: Path, divisor: int) -> None:
     with Image.open(path) as image:
         size = tuple(max(1, (n + divisor - 1) // divisor) for n in image.size)
         scaled = image.resize(size, Image.Resampling.LANCZOS)
+    # ProRes needs even dimensions. Pad the outer edge without stretching the pose.
+    even = tuple(n + n % 2 for n in size)
+    if size != even:
+        padded = Image.new("RGBA", even)
+        padded.paste(scaled, (0, 0))
+        scaled = padded
     scaled.save(path)

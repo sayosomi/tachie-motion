@@ -12,6 +12,7 @@ from tachie_motion.timeline.production import production_timeline
 from tachie_motion.timeline.still_timing import wait_frames
 from .aiueo_renderer import validate_psdtool_state
 from .atomic_rename import rename_noreplace
+from .preview_frame import file_identity
 from .preset_preview import psd_snapshot_token
 from .preset_utterance import export_preset_utterance, validated_snapshot
 from .service import describe_wav, describe_wav_lab, local_file
@@ -61,6 +62,9 @@ def _movie(row, animation, speaker, collection, presets, source, fps, divisor, p
     wav = row["wavPath"]
     identity = row["wav"]["source_identity"]
     mode = animation["lipModeOverride"] if speaker else "none"
+    used = [animation["presetId"], *(point["presetId"] for point in animation["presetChanges"])]
+    if all(presets[key].get("mouthMotionEnabled") is False for key in used):
+        mode = "none"
     lab_id = None
     if mode in (None, "aiueo"):
         lab = describe_wav_lab(wav, identity)
@@ -94,10 +98,26 @@ def _check_sources(rows, cast, labs):
         if row["id"] in labs and describe_wav_lab(
                 row["wavPath"], wav["source_identity"]) != labs[row["id"]]:
             raise ValueError("書き出し中にLABが変更されました")
+    identities = {}
     for character in cast:
         source = character["profile"]["source"]
+        identities[character["id"]] = file_identity(local_file(source["path"], ".psd"))
         if psd_snapshot_token(source["path"]) != source["fingerprint"]:
             raise ValueError(f"「{character['name']}」のPSDが変更されました")
+    return identities
+
+
+def _validate_references(character, rows, opening, presets):
+    first = character["openingWaitPresetId"]
+    if first is not None and (not opening["enabled"] or first not in presets):
+        raise ValueError("冒頭の待機表情が不正です")
+    for wait in character["waitOverrides"]:
+        if not rows[wait["wavId"]]["waitAfter"] or wait["presetId"] not in presets:
+            raise ValueError("待機表情が不正です")
+    for animation in character["animations"]:
+        if animation["presetId"] not in presets or any(
+                change["presetId"] not in presets for change in animation["presetChanges"]):
+            raise ValueError("出演キャラにない表情が指定されています")
 
 
 def _render(project, stage, destination, title):
@@ -121,7 +141,7 @@ def _render(project, stage, destination, title):
             waits[row["id"]] = (_frames(row["waitSecondsOverride"] or default, fps), [])
     waits = {k: pair for k, pair in waits.items() if pair[0]}
     movies, labs = {}, {}
-    _check_sources(rows, cast, labs)
+    original = _check_sources(rows, cast, labs)
     for n, character in enumerate(cast, 1):
         source = character["profile"]["source"]
         collection = character["profile"]["collection"]
@@ -130,6 +150,7 @@ def _render(project, stage, destination, title):
         overrides = _index(character["waitOverrides"], "wavId")
         if animations.keys() != by_id.keys() or not overrides.keys() <= by_id.keys():
             raise ValueError("キャラ別のWAV指定が不正です")
+        _validate_references(character, by_id, opening, presets)
         default_id = collection["defaultId"]
         if default_id not in presets:
             raise ValueError("既定の表情がありません")
@@ -149,7 +170,8 @@ def _render(project, stage, destination, title):
             images.append(stills[preset_id])
         for i, row in enumerate(rows, 1):
             stem = re.sub(r'[/\\:*?"<>|\x00-\x1f]', "_", Path(row["wavPath"]).stem)
-            name = validate_media_basename(f"{i:04}_{n:02}_{character['name'][:20]}_{stem[:24]}")
+            stem = stem[:24].rstrip(" .") or "WAV"
+            name = validate_media_basename(f"{i:04}_{n:02}_{character['name'][:18]}_{stem}")
             movie = stage / (name + ".mov")
             try:
                 _movie(row, animations[row["id"]], row["speakerId"] == character["id"],
@@ -159,7 +181,8 @@ def _render(project, stage, destination, title):
             movies[character["id"], row["id"]] = movie
     doc = production_timeline(title, fps, cast, rows, movies, waits, destination)
     write_otio(doc, stage / (title + ".otio"))
-    _check_sources(rows, cast, labs)
+    if original != _check_sources(rows, cast, labs):
+        raise ValueError("書き出し中にPSDが差し替えられました")
     return {"otio": str(destination / (title + ".otio")), "movies": len(movies),
             "stills": len(set(p for _, images in waits.values() for p in images))}
 

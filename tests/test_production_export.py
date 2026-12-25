@@ -17,9 +17,10 @@ from tachie_motion.web.service import describe_psd, describe_wav
 def fixture(folder):
     rows, cast = [], []
     for i, speaker in enumerate(("rose", "foam", None)):
-        path = folder / f"voice {i}.wav"
+        path = folder / ("12345678901234567890123 01.wav" if i == 0 else f"voice {i}.wav")
         with wave.open(str(path), "wb") as stream:
             stream.setparams((1, 2, 48000, 0, "NONE", ""))
+            stream.writeframes(bytes(2 * i))
             stream.writeframes((b"\x00\x10" * 100 + b"\x00\xf0" * 100) * 240)
         rows.append(dict(id=str(i), wavPath=str(path), wav=describe_wav(str(path)),
                          speakerId=speaker, speakerManual=True,
@@ -79,6 +80,9 @@ class ProductionTests(unittest.TestCase):
                     self.assertEqual(image.mode, "RGBA")
                     self.assertEqual(image.size, (320, 180))
                 for i, index in enumerate((1, 3, 4)):
+                    duration = clips[index]["source_range"]["duration"]
+                    self.assertEqual((duration["value"], duration["rate"]), (48000 + i, 48000))
+                    self.assertEqual(duration, tracks[2]["children"][index]["source_range"]["duration"])
                     path = media(clips[index])
                     streams = json.loads(subprocess.check_output([
                         "ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)]))["streams"]
@@ -117,9 +121,42 @@ class ProductionTests(unittest.TestCase):
             actor["animations"] = [dict(wavId="0", presetId=preset["id"], lipModeOverride=None,
                                         presetChanges=[dict(sample=68, presetId="still")])]
             self.assertEqual(export_production(project, root)["movies"], 1)
+            actor["animations"][0].update(presetId="still", lipModeOverride="aiueo")
+            self.assertEqual(export_production(project, root)["movies"], 1)
+            actor["animations"][0].update(presetId=preset["id"], lipModeOverride=None)
             lab = wav.with_suffix(".lab")
             lab.write_text("0 1010000 a\n")
             self.assertEqual(export_production(project, root)["movies"], 1)
             lab.write_text("0 1010000 unknown\n")
             with self.assertRaisesRegex(ValueError, "LAB"):
                 export_production(project, root)
+
+    def test_odd_scaled_crop_has_transparent_padding(self):
+        from tachie_motion.psd.crop import scale_crop
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "pose.png"
+            Image.new("RGBA", (66, 70), "red").save(path)
+            scale_crop(path, 2)
+            with Image.open(path) as image:
+                self.assertEqual(image.size, (34, 36))
+                self.assertEqual(image.getpixel((33, 35))[3], 0)
+
+    def test_replaced_psd_blocks_publication_even_if_size_and_mtime_match(self):
+        import os
+        from unittest.mock import patch
+        from tachie_motion.timeline.otio_json import write_otio
+        with tempfile.TemporaryDirectory() as root:
+            project = fixture(Path(root))
+            path = Path(root) / "rose.psd"
+            def replace_source(doc, target):
+                write_otio(doc, target)
+                copy = path.with_suffix(".copy")
+                shutil.copy2(path, copy)
+                os.replace(copy, path)
+            def mock_movie(*args):
+                args[-2].touch()
+            with patch("tachie_motion.web.production_export.write_otio", replace_source), \
+                 patch("tachie_motion.web.production_export._movie", mock_movie):
+                with self.assertRaisesRegex(ValueError, "差し替え"):
+                    export_production(project, root)
+            self.assertFalse(list(Path(root).glob("TachieCheck*")))
