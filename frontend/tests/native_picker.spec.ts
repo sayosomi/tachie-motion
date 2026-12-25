@@ -73,7 +73,8 @@ test("Finder-first picker selects PSD/WAV/output folder without direct path typi
     .toBe("/Users/testing/Movies");
 
   await page.getByRole("button", { name: "Finderで選ぶ" }).click();
-  expect(picked.at(-1)).toEqual({ kind: "wav", initial_dir: "/Volumes/合成音声" });
+  await expect.poll(() => picked[3]).toEqual({ kind: "wav", initial_dir: "/Volumes/合成音声" });
+  await expect(page.getByRole("button", { name: "Finderで選ぶ" })).toBeEnabled();
   await page.reload();
   await expect(page.getByRole("button", { name: "Finderで選ぶ" })).toBeEnabled();
   // Recovery has unsaved presets, so reselecting the same PSD asks before replacing.
