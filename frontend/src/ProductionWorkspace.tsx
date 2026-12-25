@@ -86,12 +86,20 @@ export default function ProductionWorkspace({
     }
   }
 
+  const [blurEpoch, setBlurEpoch] = useState(0);
   const lastCheck = useRef<{ snapshot: CatalogSnapshot; epoch: number } | null>(null);
   useLayoutEffect(() => {
     const snapshot = library.snapshot;
     const epoch = projectEpoch.current;
     if (!active || !snapshot || busy || locked.current ||
         (lastCheck.current?.snapshot === snapshot && lastCheck.current.epoch === epoch)) return;
+    // A storage event from another tab must not disable a field before its blur commit.
+    const field = document.activeElement;
+    if (field instanceof HTMLInputElement && field.closest(".production-workspace")) {
+      const resume = () => window.setTimeout(() => setBlurEpoch(value => value + 1), 0);
+      field.addEventListener("blur", resume, { once: true });
+      return () => field.removeEventListener("blur", resume);
+    }
     lastCheck.current = { snapshot, epoch };
     const updates = expressionUpdates(project, snapshot);
     if (!updates.length || !begin()) return;
@@ -106,7 +114,7 @@ export default function ProductionWorkspace({
       setProject(next);
       if (failures.length) setError("表情を追加できませんでした。" + failures.join("　"));
     })().catch(error => setError(reason(error))).finally(() => lock(false));
-  }, [active, busy, library.snapshot, project]);
+  }, [active, busy, library.snapshot, project, blurEpoch]);
 
   const pendingSpeakers = project.wavs.filter(unassigned);
 

@@ -25,8 +25,17 @@ export function expressionUpdates(project: NextProjectFile, snapshot: CatalogSna
         names.add(key(name));
         return { ...p, name };
       });
+      // Bind a previously unconfigured motion channel only when a new preset uses it.
+      const prior = collection.motionGroups;
+      const incomingGroups = incoming.collection.motionGroups;
+      const mouth = prior?.mouth.length ? prior.mouth :
+        additions.some(p => p.openMouth || p.aiueoMouth) ? incomingGroups?.mouth : undefined;
+      const eyes = prior?.eyes?.length ? prior.eyes :
+        additions.some(p => p.eyes) ? incomingGroups?.eyes : undefined;
       const profile = { ...character.profile, collection: {
-        ...collection, items: [...collection.items, ...additions],
+        ...collection,
+        ...(mouth?.length || eyes?.length ? { motionGroups: { mouth: mouth ?? [], eyes } } : {}),
+        items: [...collection.items, ...additions],
       } };
       const next = checkedProductionEdit({ ...current, characters: current.characters.map(c =>
         c.id === character.id ? { ...c, profile } : c) });

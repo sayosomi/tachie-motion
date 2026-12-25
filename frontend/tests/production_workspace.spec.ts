@@ -420,3 +420,29 @@ test("moving focus to another row preserves the wait committed by blur", async (
   expect(project.selectedWavId).toBe(project.wavs[0].id);
   expect(project.wavs[1].waitSecondsOverride).toBe("1.25");
 });
+
+test("a new mouth binding from another tab preserves a pending wait edit", async ({ page }) => {
+  await setup(page);
+  await start(page);
+  await addCharacter(page, firstPsd, "a", "あんこ");
+  await addWav(page);
+  const wait = page.getByRole("textbox", { name: /^個別秒数:/ });
+  await wait.fill("1.25");
+  await page.evaluate(() => {
+    const key = "tachie-motion.character-drafts.v1";
+    const catalog = JSON.parse(localStorage.getItem(key)!);
+    const collection = catalog.groups[0].draft.collection;
+    collection.motionGroups.mouth = ["0"];
+    collection.items.push({ ...collection.items[0], id: "open", name: "開口", openMouth: {
+      closed: [{ path: "0/0", visible: false }], opened: [{ path: "0/0", visible: true }],
+    } });
+    localStorage.setItem(key, JSON.stringify(catalog));
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  });
+  await expect(wait).toBeFocused();
+  await wait.press("Tab");
+  await expect(page.getByRole("combobox", { name: /^初期プリセット:/ }).locator("option")).toHaveCount(3);
+  const saved = await save(page);
+  expect(saved.wavs[0].waitSecondsOverride).toBe("1.25");
+  expect(saved.characters[0].profile.collection.motionGroups.mouth).toEqual(["0"]);
+});
