@@ -1,3 +1,4 @@
+import { useState, type DragEvent } from "react";
 import { reorderProjectWavs, resolveWaitSeconds, type NextProjectFile } from "./multiProjectFile";
 import { removeProductionWav } from "./multiProjectEditing";
 import { wavFilename } from "./utteranceItems";
@@ -21,6 +22,29 @@ type Props = {
 export default function ProductionMatrix({
   project, speakers, disabled, characterId, onSelectWav, onEdit, onFocusCharacter, onPreset,
 }: Props) {
+  const [moving, setMoving] = useState<string>();
+  const [marker, setMarker] = useState<string>();
+  const dragType = "application/x-tachie-wav-id";
+  function finish() {
+    setMoving(undefined);
+    setMarker(undefined);
+  }
+  function target(event: DragEvent<HTMLTableRowElement>, id: string, drop: boolean) {
+    if (disabled || !moving || !event.dataTransfer.types.includes(dragType)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const rect = event.currentTarget.getBoundingClientRect();
+    const after = event.clientY >= rect.top + rect.height / 2;
+    if (!drop) {
+      setMarker(id === moving ? undefined : (after ? "after" : "before") + id);
+      return;
+    }
+    finish();
+    if (moving !== id && event.dataTransfer.getData(dragType) === moving) {
+      onEdit(reorderProjectWavs(project, moving, id, after));
+    }
+  }
+
   const animations = new Map(project.characters.map(character => [
     character.id, new Map(character.animations.map(a => [a.wavId, a])),
   ]));
@@ -51,8 +75,21 @@ export default function ProductionMatrix({
         <th>待機</th><th>操作</th>
       </tr></thead>
       <tbody>
-      {project.wavs.map((wav, index) => <tr key={wav.id} aria-selected={project.selectedWavId === wav.id} data-production-wav-id={wav.id}>
+      {project.wavs.map((wav, index) => <tr key={wav.id} aria-selected={project.selectedWavId === wav.id} data-production-wav-id={wav.id}
+        data-insert={marker === "before" + wav.id ? "before" : marker === "after" + wav.id ? "after" : undefined}
+        onDragOver={event => target(event, wav.id, false)}
+        onDragLeave={event => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setMarker(undefined);
+        }}
+        onDrop={event => target(event, wav.id, true)}>
         <td>
+          <span className="wav-grip" title="ドラッグしてWAVを並べ替え"
+            draggable={!disabled && project.wavs.length > 1}
+            onDragStart={event => {
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData(dragType, wav.id);
+              setMoving(wav.id);
+            }} onDragEnd={finish}>⠿</span>
           <button type="button" className="secondary"
             aria-pressed={project.selectedWavId === wav.id}
             disabled={disabled}

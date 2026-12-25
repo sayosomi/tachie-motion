@@ -17,7 +17,7 @@ function read() {
 export function useProductionLibrary(active: boolean, characters: ProductionCharacter[]) {
   const [snapshot, setSnapshot] = useState<CatalogSnapshot | null>(null);
   useLayoutEffect(() => {
-    if (!active) return;
+    if (!active) { setSnapshot(null); return; }
     setSnapshot(read());
     function refresh(event: StorageEvent) {
       if (!event.key || event.key === CHARACTER_DRAFT_CATALOG_KEY) setSnapshot(read());
@@ -37,7 +37,7 @@ export default function ProductionLibrary({ busy, characters, library, onAdd }: 
   if (!groups.length) return <p className="hint">「キャラクター」でキャラを追加するか、全キャラ設定を読み込んでください。</p>;
   const selected = available.find(g => g.id === choice) ?? available[0];
   return <>
-    <small>話者欄からも追加できます。追加後の設定変更は同期されません。</small>
+    <small>話者欄からも追加できます。新しい表情は自動で追加されます。制作中の表情や既定値は保持されます。</small>
     <div className="input-row">
       <label>登録済みキャラ
         <select aria-label="登録済みキャラ" disabled={busy || !selected}

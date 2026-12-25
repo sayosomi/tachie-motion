@@ -159,3 +159,8 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 .matrix .speaker-mode,.matrix .speaker-pin { margin-left:6px; font-size:11px }
 .matrix .speaker-mode.automatic { color:var(--foam) }
 .matrix .speaker-pin { padding:4px 6px; color:var(--subtle) }
+.matrix .wav-grip { display:inline-block; user-select:none; padding:7px 5px; color:var(--muted); font-size:18px; vertical-align:middle }
+.matrix .wav-grip[draggable=true] { cursor:grab; color:var(--subtle) }
+.matrix .wav-grip[draggable=true]:hover { color:var(--foam) }
+.matrix tr[data-insert=before] td { box-shadow:inset 0 3px var(--foam) }
+.matrix tr[data-insert=after] td { box-shadow:inset 0 -3px var(--foam) }

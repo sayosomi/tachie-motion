@@ -1,5 +1,6 @@
+import { expressionUpdates } from "./productionExpressions";
 import { addLibraryCharacter, assertCurrentLibrary, inferSpeakers, unassigned } from "./productionSpeakers";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import ProductionLibrary, { useProductionLibrary } from "./ProductionLibrary";
 import type { CatalogSnapshot } from "./characterDraftCatalog";
 import NativeFilePicker from "./NativeFilePicker";
@@ -84,6 +85,28 @@ export default function ProductionWorkspace({
       return false;
     }
   }
+
+  const lastCheck = useRef<{ snapshot: CatalogSnapshot; epoch: number } | null>(null);
+  useLayoutEffect(() => {
+    const snapshot = library.snapshot;
+    const epoch = projectEpoch.current;
+    if (!active || !snapshot || busy || locked.current ||
+        (lastCheck.current?.snapshot === snapshot && lastCheck.current.epoch === epoch)) return;
+    lastCheck.current = { snapshot, epoch };
+    const updates = expressionUpdates(project, snapshot);
+    if (!updates.length || !begin()) return;
+    void (async () => {
+      let next = project;
+      const failures: string[] = [];
+      for (const update of updates) {
+        try { next = await update(next); }
+        catch (error) { failures.push(reason(error)); }
+      }
+      assertCurrentLibrary(snapshot);
+      setProject(next);
+      if (failures.length) setError("表情を追加できませんでした。" + failures.join("　"));
+    })().catch(error => setError(reason(error))).finally(() => lock(false));
+  }, [active, busy, library.snapshot, project]);
 
   const pendingSpeakers = project.wavs.filter(unassigned);
 

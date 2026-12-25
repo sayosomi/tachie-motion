@@ -106,3 +106,51 @@ test("dropping multiple WAVs assigns only unique matches", async ({ page }) => {
   await expect(page.locator(".speaker-mode.automatic")).toHaveCount(3);
   expect((await save(page)).wavs.map((w: any) => w.speakerId)).toEqual([a, b, null, null, a, null]);
 });
+
+test("new expressions join the cast without replacing existing selections", async ({ page }) => {
+  const [, b] = await setup(page);
+  await page.locator(".picker-choose:visible").click();
+  const presets = page.getByRole("combobox", { name: new RegExp("^初期プリセット: " + b) });
+  await expect(presets).toHaveCount(6);
+  const original = await presets.first().inputValue();
+  const prior = await save(page);
+  await page.getByRole("navigation").getByText("キャラクター").click();
+  const card = page.locator("[data-preset-id]").first();
+  await card.locator(".actions summary").click();
+  await card.getByRole("button", { name: "複製" }).click();
+  await expect(page.getByRole("textbox", { name: "名前", exact: true })).toHaveValue(/コピー/);
+  await page.getByRole("navigation").getByText("制作").click();
+  await expect(presets.first().locator("option")).toHaveCount(2);
+  await expect(presets.first()).toHaveValue(original);
+  const [added] = await presets.nth(1).selectOption({ index: 1 });
+  const saved = await save(page);
+  expect(saved.characters[1].profile.collection.defaultId).toBe(original);
+  expect(saved.characters[1].animations[1].presetId).toBe(added);
+  await page.getByRole("navigation").getByText("キャラクター").click();
+  await page.getByRole("navigation").getByText("制作").click();
+  await expect(presets.nth(1)).toHaveValue(added);
+  await expect(presets.first().locator("option")).toHaveCount(2);
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator("#production-project-input").setInputFiles({
+    name: "prior.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(prior)),
+  });
+  await expect(presets.nth(1)).toHaveValue(original);
+  await expect(presets.first().locator("option")).toHaveCount(2);
+});
+
+test("WAV grips move rows in both directions without losing identity or animation", async ({ page }) => {
+  await setup(page);
+  await page.locator(".picker-choose:visible").click();
+  const rows = page.locator("[data-production-wav-id]");
+  await expect(rows).toHaveCount(6);
+  const before = await save(page);
+  await rows.first().locator(".wav-grip").dragTo(rows.nth(2), { targetPosition: { x: 50, y: 48 } });
+  await expect(rows.nth(2)).toContainText(names[0]);
+  const after = await save(page);
+  expect(after.wavs).toEqual([before.wavs[1], before.wavs[2], before.wavs[0], ...before.wavs.slice(3)]);
+  expect(after.selectedWavId).toBe(before.selectedWavId);
+  expect(after.characters).toEqual(before.characters);
+  await rows.nth(2).locator(".wav-grip").dragTo(rows.first(), { targetPosition: { x: 50, y: 5 } });
+  await expect(rows.first()).toContainText(names[0]);
+  expect((await save(page)).wavs).toEqual(before.wavs);
+});
