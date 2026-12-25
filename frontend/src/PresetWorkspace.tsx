@@ -46,6 +46,7 @@ const empty: Presets = { items: [], defaultId: null };
 
 export type InitialRegistration = {
   pending: boolean;
+  restoring?: boolean;
   failed: boolean;
   draft: PresetDraft | null;
 };
@@ -90,6 +91,7 @@ export default function PresetWorkspace({ characterName, draftStore, characterId
     if (!onInitialRegistration) return;
     onInitialRegistration({
       pending: checkingRecovery || busy,
+      restoring: checkingRecovery,
       failed: !psd && (invalidRecovery || !!savedRecovery.current),
       draft: psd?.fingerprint && loadedPath
         ? { version: 2, path: loadedPath, fingerprint: psd.fingerprint, collection, nameDrafts,

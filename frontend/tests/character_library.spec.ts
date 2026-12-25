@@ -207,3 +207,43 @@ test("a first PSD opened without a character name is available as a speaker with
   await expect(speakers.first().locator("option")).toHaveText(["キャラなし", "立ち絵"]);
   await expect(speakers.first()).toHaveValue(first.id);
 });
+
+test("first PSD recovery finishes before the production tab offers its speaker", async ({ page }) => {
+  await mocks(page);
+  await page.goto("/");
+  await loadPsd(page, aPath);
+  await expect(page.locator("[data-preset-id]")).toHaveCount(1);
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/psd", async route => {
+    await hold;
+    await route.fallback();
+  }, { times: 1 });
+  await page.reload();
+  await expect(page.getByText("前回の編集を確認中…")).toBeVisible();
+  await expect(page.getByRole("navigation").getByText("制作")).toBeDisabled();
+  release();
+  const speakers = await openSpeakerRows(page);
+  await expect(speakers.first().locator("option")).toHaveText(["キャラなし", "立ち絵"]);
+});
+
+test("catalog write failure allows returning to the unsaved production", async ({ page }) => {
+  await mocks(page);
+  await page.goto("/");
+  const speakers = await openSpeakerRows(page);
+  await page.getByRole("navigation").getByText("キャラクター").click();
+  await loadPsd(page, aPath);
+  await expect(page.locator("[data-preset-id]")).toHaveCount(1);
+  await page.evaluate(key => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key) throw new DOMException("full", "QuotaExceededError");
+      return write.call(this, name, value);
+    };
+  }, key);
+  page.once("dialog", d => d.accept());
+  await page.getByRole("navigation").getByText("制作").click();
+  await expect(speakers).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "制作JSONを保存" })).toBeEnabled();
+  expect(await catalog(page)).toBeNull();
+});

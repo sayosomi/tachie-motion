@@ -14,6 +14,7 @@ export type CharacterEditorHandle = { confirmLeave: () => boolean };
 type Props = {
   ref: Ref<CharacterEditorHandle>;
   onSaving: (saving: boolean) => void;
+  onRestoring: (pending: boolean) => void;
 };
 
 function message(error: unknown): string {
@@ -28,7 +29,8 @@ export default function CharacterPresetWorkspace(props: Props) {
   const reportInitial = useCallback((state: InitialRegistration) => {
     initialRevision.current++;
     setInitial(state);
-  }, []);
+    props.onRestoring(!!state.restoring);
+  }, [props.onRestoring]);
   const snapshotRef = useRef<CatalogSnapshot | null>(null);
   const ownsLock = useRef(false);
   const generation = useRef(0);
@@ -156,7 +158,14 @@ export default function CharacterPresetWorkspace(props: Props) {
       if (!confirmDiscardPendingName()) return false;
       // A first PSD opened directly also needs a stable ID for speaker assignment.
       if (snapshot?.raw === null && !initial.pending && initial.draft?.collection.defaultId) {
-        return change(() => librarySnapshot());
+        try {
+          commit(librarySnapshot());
+        } catch (failure) {
+          setError(message(failure));
+          return window.confirm(`キャラを自動登録できませんでした。
+${message(failure)}
+このキャラを追加せずに制作へ移りますか？`);
+        }
       }
       return true;
     },
