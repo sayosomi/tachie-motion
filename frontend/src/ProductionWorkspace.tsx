@@ -11,7 +11,7 @@ import {
   addProductionWavs, checkedProductionEdit,
   initialProductionProject, removeProductionCharacter,
 } from "./multiProjectEditing";
-import type { NextProjectFile } from "./multiProjectFile";
+import { fitsProjectFile, type NextProjectFile } from "./multiProjectFile";
 import type { WavData } from "./utteranceItems";
 
 async function inspect<T>(kind: "psd" | "wav", path: string): Promise<T> {
@@ -86,6 +86,8 @@ export default function ProductionWorkspace({
     }
   }
 
+  const latestProject = useRef(project);
+  useLayoutEffect(() => { latestProject.current = project; }, [project]);
   const lastCheck = useRef<{ snapshot: CatalogSnapshot; epoch: number } | null>(null);
   useLayoutEffect(() => {
     const snapshot = library.snapshot;
@@ -111,8 +113,14 @@ export default function ProductionWorkspace({
       if (locked.current) return;
       assertCurrentLibrary(snapshot);
       lastCheck.current = checked;
-      setProject(current => current.characters === project.characters
-        ? { ...current, characters: next } : current);
+      const current = latestProject.current;
+      if (current.characters !== project.characters) return;
+      const candidate = { ...current, characters: next };
+      if (!fitsProjectFile(candidate)) {
+        setError("表情の追加で制作JSONが16 MBを超えるため、追加を見送りました。");
+        return;
+      }
+      setProject(latest => latest === current ? candidate : latest);
       if (failures.length) setError("表情を追加できませんでした。" + failures.join("　"));
     })().catch(error => { if (!cancelled) setError(reason(error)); });
     return () => { cancelled = true; };

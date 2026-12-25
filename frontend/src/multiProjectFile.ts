@@ -255,9 +255,17 @@ export function parseNextProjectFile(text: string): NextProjectFile {
   return value;
 }
 
+function projectJsonText(value: NextProjectFile) {
+  return JSON.stringify(value, null, 2) + "\n";
+}
+
+export function fitsProjectFile(value: NextProjectFile): boolean {
+  return new TextEncoder().encode(projectJsonText(value)).byteLength <= MAX_NEXT_PROJECT_BYTES;
+}
+
 /** No media bytes, prior render history or browser UI drafts enter the project file. */
 export function serializeNextProjectFile(value: NextProjectFile): string {
-  const text = JSON.stringify(value, null, 2) + "\n";
+  const text = projectJsonText(value);
   return JSON.stringify(parseNextProjectFile(text), null, 2) + "\n";
 }
 
