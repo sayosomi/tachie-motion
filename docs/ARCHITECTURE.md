@@ -1,5 +1,9 @@
 # Architecture proposal
 
+## Production v5 audio preview (D38)
+
+The selected row posts its path and registered WAV `source_identity` to `/api/wav-playback` for both playback and waveform display. The server verifies the open file before and after reading at most 128 MiB. It serves the verified bytes directly. Switching rows or leaving production cancels pending audio and stops playback. References below to the separate v4 speech screen and its export controls describe the retired UI.
+
 Status: architecture boundaries include both implemented and proposed features. The Phase 0/1 Python CLI and initial local Web UI/API are implemented, while timeline/project editing remains planned. See [README](../README.md) for usable commands and [ROADMAP](ROADMAP.md) for progress.
 
 ## System

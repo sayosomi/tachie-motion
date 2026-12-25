@@ -11,7 +11,7 @@ type Props = {
   active: boolean;
   project: NextProjectFile;
   disabled: boolean;
-  onEdit: (next: NextProjectFile) => void;
+  onEdit: (next: NextProjectFile) => boolean;
 };
 
 function changeAnimation(
@@ -29,7 +29,7 @@ export default function ProductionWavEditor({ active, project, disabled, onEdit 
   const current = project.wavs.find((entry) => entry.id === project.selectedWavId);
   function updateWav(wavId: string, update: (old: NextProjectFile["wavs"][number]) =>
     NextProjectFile["wavs"][number]) {
-    onEdit({ ...project, wavs: project.wavs.map((wav) =>
+    return onEdit({ ...project, wavs: project.wavs.map((wav) =>
       wav.id === wavId ? update(wav) : wav) });
   }
 
@@ -90,10 +90,11 @@ export default function ProductionWavEditor({ active, project, disabled, onEdit 
             <input aria-label="冒頭の個別秒数" inputMode="decimal" disabled={disabled}
               key={project.openingWait.secondsOverride ?? "opening-default"}
               defaultValue={project.openingWait.secondsOverride ?? ""}
-              placeholder="基本値を使用" onBlur={(event) => onEdit({
-                ...project, openingWait: { ...project.openingWait,
-                  secondsOverride: event.target.value || null },
-              })} />
+              placeholder="基本値を使用" onBlur={({ currentTarget: input }) => {
+                if (!onEdit({
+                  ...project, openingWait: { ...project.openingWait, secondsOverride: input.value || null },
+                })) input.value = project.openingWait.secondsOverride ?? "";
+              }} />
           </label>
           <button type="button" className="secondary" disabled={disabled ||
             project.openingWait.secondsOverride === null}
@@ -167,8 +168,11 @@ export default function ProductionWavEditor({ active, project, disabled, onEdit 
               <input aria-label={"個別秒数: " + wav.id} inputMode="decimal"
                 disabled={disabled} key={wav.id + ":" + (wav.waitSecondsOverride ?? "default")}
                 defaultValue={wav.waitSecondsOverride ?? ""} placeholder="基本値を使用"
-                onBlur={(event) => updateWav(wav.id, (old) =>
-                  ({ ...old, waitSecondsOverride: event.target.value || null }))} />
+                onBlur={({ currentTarget: input }) => {
+                  if (!updateWav(wav.id, old => ({ ...old, waitSecondsOverride: input.value || null }))) {
+                    input.value = wav.waitSecondsOverride ?? "";
+                  }
+                }} />
             </label>
             <button type="button" className="secondary" disabled={disabled ||
               wav.waitSecondsOverride === null}

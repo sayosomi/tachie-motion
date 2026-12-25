@@ -25,13 +25,24 @@ class WavPlaybackApiTests(unittest.TestCase):
                 output.setframerate(16000)
                 output.writeframes(b"\x00\x00" * 160)
             original = source.read_bytes()
-            response = self.client.post("/api/wav-playback", json={"path": str(source)},
+            identity = self.client.post("/api/wav", json={"path": str(source)},
+                headers=self.headers).json()["source_identity"]
+            request = {"path": str(source), "source_identity": identity}
+            response = self.client.post("/api/wav-playback", json=request,
                 headers=self.headers)
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.headers["content-type"], "audio/wav")
             self.assertEqual(response.headers["cache-control"], "no-store")
             self.assertEqual(response.content, original)
             self.assertEqual(source.read_bytes(), original)
+            replacement = source.with_name("new.wav")
+            replacement.write_bytes(original[:-2] + b"\x01\x00")
+            replacement.replace(source)
+            stale = self.client.post("/api/wav-playback", json=request, headers=self.headers)
+            self.assertEqual(stale.status_code, 400)
+            self.assertIn("登録時", stale.json()["detail"])
+            self.assertEqual(self.client.post("/api/wav-playback", json={"path": str(source)},
+                headers=self.headers).status_code, 422)
 
     def test_non_wav_remote_origin_and_oversize_are_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -46,7 +57,7 @@ class WavPlaybackApiTests(unittest.TestCase):
             for path in (str(nonwav), str(fake), str(big), "relative.wav"):
                 with self.subTest(path=path):
                     self.assertEqual(self.client.post("/api/wav-playback",
-                        json={"path": path}, headers=self.headers).status_code, 400)
+                        json={"path": path, "source_identity": "0:0:0:0:0"}, headers=self.headers).status_code, 400)
             self.assertEqual(self.client.post("/api/wav-playback",
                 json={"path": str(fake)}, headers={"Origin": "https://evil.example"}).status_code,
                 403)

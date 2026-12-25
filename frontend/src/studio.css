@@ -142,3 +142,6 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 .audio-strip .wav-waveform { background:var(--base); height:64px }
 .audio-strip .wav-waveform path { stroke:var(--foam) }
 .audio-strip input { accent-color:var(--foam) }
+
+.production-workspace :is(.cast,.hint,h2,h3,[role=alert]) { overflow-wrap:anywhere; min-width:0 }
+.preset-card-image .thumbnail-fallback { color:var(--text) }

@@ -3,12 +3,12 @@ import { decodeWavPeaks, MAX_WAVEFORM_BYTES } from "./wavPeaks";
 import type { UtteranceItem } from "./utteranceItems";
 import type { WavPlaybackControls } from "./WavPlayback";
 
-type Result = { key: string; peaks: number[] | null; unavailable: boolean };
+type Result = { key: string; peaks: number[] | null; unavailable: boolean; failure?: string };
 
 /** Decode the selected WAV without requiring playback. Never fetch all WAV rows. */
 export default function useEditorWaveform(
   item: Pick<UtteranceItem, "id" | "wavPath" | "wav">, playback: WavPlaybackControls,
-): { peaks: number[] | null; unavailable: boolean } {
+): { peaks: number[] | null; unavailable: boolean; failure?: string } {
   const key = item.id + "\0" + item.wavPath + "\0" + item.wav.source_identity;
   const [result, setResult] = useState<Result | null>(null);
   const playingThisWav = playback.activeId === item.id;
@@ -20,6 +20,7 @@ export default function useEditorWaveform(
     const controller = new AbortController();
     void (async () => {
       let peaks: number[] | null = null;
+      let failure: string | undefined;
       try {
         // No need to download a WAV that cannot fit the existing decoder cap
         // even at the smallest possible uncompressed bytes per PCM sample.
@@ -27,10 +28,13 @@ export default function useEditorWaveform(
           const response = await fetch("/api/wav-playback", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ path: item.wavPath }),
+            body: JSON.stringify({ path: item.wavPath, source_identity: item.wav.source_identity }),
             signal: controller.signal,
           });
-          if (response.ok) {
+          if (!response.ok) {
+            const error = await response.json();
+            if (typeof error.detail === "string") failure = error.detail;
+          } else {
             const blob = await response.blob();
             if (!controller.signal.aborted) {
               peaks = await decodeWavPeaks(blob, controller.signal);
@@ -41,7 +45,7 @@ export default function useEditorWaveform(
         // A decoding/transport error is not an editing or source-write error.
       }
       if (!controller.signal.aborted) {
-        setResult({ key, peaks, unavailable: !peaks });
+        setResult({ key, peaks, unavailable: !peaks, failure });
       }
     })();
     return () => controller.abort();
@@ -51,6 +55,7 @@ export default function useEditorWaveform(
     ? playback.waveform.peaks : null;
   return {
     peaks: playbackPeaks ?? cached?.peaks ?? null,
+    failure: cached?.failure,
     unavailable: !playingThisWav && !!cached?.unavailable,
   };
 }

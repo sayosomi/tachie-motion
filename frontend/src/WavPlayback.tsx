@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { UtteranceItem } from "./utteranceItems";
 import { decodeWavPeaks } from "./wavPeaks";
 
-type Source = Pick<UtteranceItem, "id" | "wavPath">;
+type Source = Pick<UtteranceItem, "id" | "wavPath" | "wav">;
 export type WavPlaybackControls = {
   activeId: string | null;
   paused: boolean;
@@ -116,7 +116,7 @@ export default function useWavPlayback(items: Source[]): WavPlaybackControls {
     setActiveId(item.id);
     setPaused(false);
     setLoading(true);
-    setElapsed(0);
+    setElapsed(fromSeconds);
     setStatus("");
     const controller = new AbortController();
     pending.current = controller;
@@ -124,7 +124,7 @@ export default function useWavPlayback(items: Source[]): WavPlaybackControls {
       const response = await fetch("/api/wav-playback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: item.wavPath }),
+        body: JSON.stringify({ path: item.wavPath, source_identity: item.wav.source_identity }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -194,7 +194,7 @@ export default function useWavPlayback(items: Source[]): WavPlaybackControls {
 
   function playAll() {
     if (!items.length) return;
-    playlist.current = items.map(({ id, wavPath }) => ({ id, wavPath }));
+    playlist.current = items.slice();
     playlistIndex.current = 1;
     allMode.current = true;
     setMode("all");
@@ -221,7 +221,12 @@ export default function useWavPlayback(items: Source[]): WavPlaybackControls {
 
   function seek(seconds: number) {
     const player = audio.current;
-    if (player && objectUrl.current && Number.isFinite(seconds)) {
+    if (!Number.isFinite(seconds) || !source.current) return;
+    if (!player || !objectUrl.current || player.readyState === 0) {
+      pendingStart.current = { epoch: generation.current, seconds };
+      setElapsed(seconds);
+    } else {
+      pendingStart.current = null;
       player.currentTime = Math.max(0, Math.min(seconds, player.duration || seconds));
       setElapsed(player.currentTime);
     }

@@ -326,7 +326,14 @@ test("the selected WAV owns playback and the matrix edits each row independently
   pcm.writeUInt16LE(16, 34);
   pcm.write("data", 36);
   pcm.writeUInt32LE(96000, 40);
-  await page.route("**/api/wav-playback", route => route.fulfill({ body: pcm, contentType: "audio/wav" }));
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let delay = false;
+  await page.route("**/api/wav-playback", async route => {
+    expect(route.request().postDataJSON().source_identity).toBe(identity);
+    if (delay) await held;
+    await route.fulfill({ body: pcm, contentType: "audio/wav" });
+  });
   await start(page);
   await addCharacter(page, firstPsd, "a", "あんこ");
   await addWav(page, "/tmp/one.wav");
@@ -341,11 +348,57 @@ test("the selected WAV owns playback and the matrix edits each row independently
     first.addEventListener("playing", () => first.loop = true);
     Object.assign(window, { first });
   });
-  await page.getByRole("button", { name: "再生", exact: true }).click();
-  await page.waitForFunction(() => document.querySelector("audio")!.currentTime > 0);
+  delay = true;
+  await page.locator(".wav-waveform").scrollIntoViewIfNeeded();
+  const wave = (await page.locator(".wav-waveform").boundingBox())!;
+  await page.mouse.move(wave.x + wave.width * 0.05, wave.y + 5);
+  await page.mouse.down();
+  await expect(page.getByRole("button", { name: "取消", exact: true })).toBeVisible();
+  await page.mouse.move(wave.x + wave.width * 0.6, wave.y + 5);
+  await page.mouse.up();
+  await expect(page.getByRole("slider", { name: "再生位置: one.wav" })).toHaveValue("0.6");
+  await page.evaluate(() => {
+    const audio = document.querySelector("audio")!;
+    audio.addEventListener("seeked", () => { audio.dataset.seek = String(audio.currentTime); });
+  });
+  release();
+  await page.waitForFunction(() => Number(document.querySelector("audio")!.dataset.seek) >= 0.58);
   await rows.last().getByRole("button", { name: "2 two.wav" }).click();
   await expect.poll(() => page.evaluate(() => (window as any).first.paused)).toBe(true);
   await expect(page.getByRole("slider", { name: "再生位置: two.wav" })).toBeVisible();
+  await page.evaluate(() => {
+    const second = document.querySelector("audio")!;
+    second.loop = true;
+    Object.assign(window, { second });
+  });
+  await page.getByRole("button", { name: "再生", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("audio")!.currentTime > 0);
   await page.getByRole("button", { name: "キャラクター", exact: true }).click();
   await expect(page.locator("audio")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as any).second.paused)).toBe(true);
+});
+
+test("waveform failures leave timing editable and rejected waits revert to committed values", async ({ page }) => {
+  await setup(page);
+  await page.route("**/api/wav-playback", route => route.fulfill({
+    status: 400, json: { detail: "WAVが登録時から変更されています。" },
+  }));
+  await start(page);
+  await addWav(page);
+  await expect(page.getByText("WAVが登録時から変更されています。")).toBeVisible();
+  await page.getByRole("button", { name: "再生", exact: true }).click();
+  await expect(page.getByText(/音声の再生に失敗/)).toBeVisible();
+  await expect(page.locator(".wav-waveform")).toHaveCount(0);
+  await page.locator(".opening summary").click();
+  for (const name of [/^個別秒数:/, /^冒頭の個別秒数/]) {
+    const input = page.getByRole("textbox", { name });
+    await input.fill("1.25");
+    await input.press("Tab");
+    await input.fill("abc");
+    await input.press("Tab");
+    await expect(input).toHaveValue("1.25");
+  }
+  const result = await save(page);
+  expect(result.openingWait.secondsOverride).toBe("1.25");
+  expect(result.wavs[0].waitSecondsOverride).toBe("1.25");
 });

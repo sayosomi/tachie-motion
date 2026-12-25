@@ -32,7 +32,7 @@ The project-level navigation above does **not** redefine the agreed character pr
 ## Canonical data model and state boundaries
 
 - **Character library** (D37): one portable JSON file contains all registered characters, their stable IDs, names, order, selected ID and optional CharacterProfile v2 data. Check all referenced PSDs before replacing the browser catalog in one write. Single-profile file controls are retired.
-- **Project**: production v5 takes independent character snapshots directly from the browser catalog. The older speech editor retains its v4 project file.
+- **Project**: production v5 takes independent character snapshots directly from the browser catalog. The former speech editor and its v4 file controls were removed in D38.
 - **Rendering input** must be a validated project/item **snapshot**, not a mutable React component or the currently visible PSD layer state. UI is an editor of these models; the backend is responsible for authoritative validation/encoding.
 - Missing/changed assets must prompt the user to reselect a source; never silently associate another file or overwrite it.
 - `localStorage` remains a best-effort recovery copy of the current editing draft alongside portable JSON files. No claim that it provides cross-browser persistence.
