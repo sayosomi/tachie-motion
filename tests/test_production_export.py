@@ -305,15 +305,16 @@ class ProductionTests(unittest.TestCase):
             project["waitSeconds"] = "1"
             project["wavs"][0]["waitSecondsOverride"] = "0.5"
             self.assertEqual(export_production(project, root)["rendered"], 2)
+            project["naming"]["projectName"] = "Shared"
             solo = export_production(project, root, "rose")
-            track = json.loads(Path(solo["otio"]).read_text())["tracks"]["children"][0]
-            missing = Path(track["children"][0]["media_references"]["DEFAULT_MEDIA"]["target_url"])
+            missing = Path(solo["otio"]).parent / "wait_01_0001.mov"
             missing.unlink()
             project["waitSeconds"] = "2"
             export_production(project, root)
             self.assertFalse(missing.exists())
 
             from tachie_motion.web.batch_publish import publish_batch
+            folder = missing.parent
             project["wavs"][1]["speakerId"] = None
 
             def external_edit(**kwargs):
