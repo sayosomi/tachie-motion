@@ -14,6 +14,7 @@ export type CharacterEditorHandle = { confirmLeave: () => boolean };
 
 type Props = {
   ref: Ref<CharacterEditorHandle>;
+  onSaving: (saving: boolean) => void;
   utterances: readonly UtteranceItem[];
   isWavRegistrationPending: () => boolean;
 };
@@ -28,7 +29,6 @@ function message(error: unknown): string {
  * single-character editor and export path retain their original storage. */
 export default function CharacterPresetWorkspace(props: Props) {
   const [initial, setInitial] = useState<InitialRegistration>({ pending: true, failed: false, draft: null });
-  const [initialId] = useState(() => crypto.randomUUID());
   const fileLock = useRef(false);
   const [fileBusy, setFileBusy] = useState(false);
   const initialRevision = useRef(0);
@@ -196,7 +196,7 @@ export default function CharacterPresetWorkspace(props: Props) {
     const ok = change((catalog) => {
       if (form === "rename" && scope) return renameCharacterDraftGroup(catalog, scope, name);
       if (form !== "add") throw new Error("キャラ追加操作が不正です");
-      return addCharacterDraftGroup(catalog, registeringFirst ? initialId : crypto.randomUUID(), name,
+      return addCharacterDraftGroup(catalog, crypto.randomUUID(), name,
         registeringFirst ? initial.draft : null);
     });
     if (ok) {
@@ -211,7 +211,16 @@ export default function CharacterPresetWorkspace(props: Props) {
     const { catalog, raw } = current();
     if (raw !== null || !initial.draft) return catalog;
     const name = initial.draft.path.split("/").pop()?.replace(/\.psd$/i, "").trim() || "キャラ1";
-    return addCharacterDraftGroup(catalog, initialId, name, initial.draft);
+    return addCharacterDraftGroup(catalog, crypto.randomUUID(), name, initial.draft);
+  }
+
+  function registerFirstSaved(catalog: CharacterDraftCatalog) {
+    if (snapshot?.raw !== null) return;
+    if (current() !== snapshot || revision !== initialRevision.current) {
+      throw new Error("保存中に編集内容が変わりました。現在の編集を保持しました。");
+    }
+    commit(catalog);
+    setInitial({ pending: false, failed: false, draft: null });
   }
 
   function replaceLibrary(next: CharacterDraftCatalog) {
@@ -266,14 +275,15 @@ export default function CharacterPresetWorkspace(props: Props) {
     {access === "ready" && snapshot && <CharacterLibraryFiles
       disabled={!!form || (snapshot.raw === null && initial.pending)}
       canSave={!!snapshot.catalog.groups.length || !!initial.draft}
-      begin={() => {
+      begin={saving => {
         if (fileLock.current) return false;
         fileLock.current = true;
+        if (saving) props.onSaving(true);
         setFileBusy(true);
         return true;
       }}
-      finish={() => { fileLock.current = false; setFileBusy(false); }}
-      snapshot={librarySnapshot} restore={replaceLibrary} />}
+      finish={saving => { fileLock.current = false; setFileBusy(false); if (saving) props.onSaving(false); }}
+      snapshot={librarySnapshot} onSaved={registerFirstSaved} restore={replaceLibrary} />}
     {access === "ready" && (scope || snapshot?.raw === null) &&
       <PresetWorkspace key={scopeGeneration}
       onInitialRegistration={snapshot?.raw === null ? reportInitial : undefined}

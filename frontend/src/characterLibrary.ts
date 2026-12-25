@@ -19,11 +19,10 @@ export function profileFromDraft(group: CharacterDraftGroup): CharacterProfile {
   }
   const layerPaths = collection.items[0]?.base.map(layer => layer.path) ?? draft.emptyLayerPaths;
   if (!layerPaths) throw new Error(`「${group.name}」にプリセットを追加してください`);
-  const profile = parseCharacterProfile(JSON.stringify({
+  return parseCharacterProfile(JSON.stringify({
     format: CHARACTER_PROFILE_FORMAT, version: CHARACTER_PROFILE_VERSION,
     source: { path, fingerprint, layerPaths }, collection,
   }));
-  return profile;
 }
 
 export async function verifyProfile(profile: CharacterProfile) {
@@ -41,8 +40,14 @@ export async function verifyProfile(profile: CharacterProfile) {
 
 function draftFromProfile(profile: CharacterProfile): PresetDraft {
   const { path, fingerprint, layerPaths } = profile.source;
+  // Visibility is keyed by path. The PSD order, not the order of the
+  // imported visibility rows, must survive re-export and preset reordering.
+  const items = profile.collection.items.map(item => {
+    const states = new Map(item.base.map(state => [state.path, state]));
+    return { ...item, base: layerPaths.map(path => states.get(path)!) };
+  });
   return {
-    version: 2, path, fingerprint, collection: withDefaultBlinkTiming(profile.collection), nameDrafts: {},
+    version: 2, path, fingerprint, collection: withDefaultBlinkTiming({ ...profile.collection, items }), nameDrafts: {},
     ...(!profile.collection.items.length && { emptyLayerPaths: layerPaths }),
   };
 }

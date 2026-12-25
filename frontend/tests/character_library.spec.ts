@@ -106,3 +106,47 @@ test("replacing the same selected ID refreshes the editor and rejects invalid or
   await expect(page.getByText("復元後", { exact: true })).toBeVisible();
   expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k)!).selectedId, key)).toBe(before.selectedId);
 });
+
+test("initial save registers the unnamed PSD once and reuses its ID after reload", async ({ page }) => {
+  await mocks(page);
+  await page.addInitScript(() => Object.assign(window, {
+    showSaveFilePicker: async () => ({ name: "first.json", createWritable: async () => ({
+      write: async (text: string) => sessionStorage.setItem("saved", text), close: async () => {},
+    }) }),
+  }));
+  await page.goto("/");
+  await loadPsd(page, aPath);
+  const save = async () => {
+    await expect(page.locator("[data-preset-id]")).toHaveCount(1);
+    await page.getByRole("button", { name: "全キャラを保存" }).click();
+    await expect(page.locator(".profile-status")).toContainText("JSONを保存しました");
+    return page.evaluate(() => JSON.parse(sessionStorage.getItem("saved")!).characters[0]);
+  };
+  const entry = await save();
+  expect((await catalog(page)).selectedId).toBe(entry.id);
+  await page.reload();
+  expect(await save()).toEqual(entry);
+  await page.getByRole("button", { name: "制作（試作）" }).click();
+  await expect(page.getByLabel("登録済みキャラ")).toHaveValue(entry.id);
+});
+
+test("valid shuffled visibility rows retain PSD order across import, save and production", async ({ page }) => {
+  const file = await configure(page);
+  const profile = file.characters[0].profile;
+  for (const item of profile.collection.items) item.base.reverse();
+  page.once("dialog", d => d.accept());
+  await openLibrary(page, file);
+  await expect(page.locator(".profile-status")).toContainText("全キャラ設定を読み込みました");
+  await page.getByRole("button", { name: "全キャラを保存" }).click();
+  await expect(page.locator(".profile-status")).toContainText("JSONを保存しました");
+  const saved = await page.evaluate(() => JSON.parse((window as any).writes.at(-1)));
+  const restored = saved.characters[0].profile;
+  expect(restored.source).toEqual(profile.source);
+  expect(restored.collection.items[0].base).toEqual(profile.collection.items[0].base.reverse());
+  page.once("dialog", d => d.accept());
+  await openLibrary(page, saved);
+  await expect(page.locator(".profile-status")).toContainText("全キャラ設定を読み込みました");
+  await page.getByRole("button", { name: "制作（試作）" }).click();
+  await page.getByRole("button", { name: "全員を追加" }).click();
+  await expect(page.locator("[data-production-character]")).toHaveCount(2);
+});

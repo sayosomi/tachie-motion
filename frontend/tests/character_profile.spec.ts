@@ -160,10 +160,11 @@ test("repeated clicks during Save cannot open multiple dialogs", async ({ page }
     (button as HTMLButtonElement).click();
   });
   await expect(page.getByRole("button", { name: "保存中…" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "制作（試作）" })).toBeDisabled();
   await page.evaluate(() => {
     (window as Window & { __profileSaveProbe: SaveProbe }).__profileSaveProbe.releaseWrite?.();
   });
-  await expect(page.getByRole("status")).toContainText("JSONを保存しました");
+  await expect(page.locator(".profile-status")).toContainText("JSONを保存しました");
   const probe = await page.evaluate(() =>
     (window as Window & { __profileSaveProbe: SaveProbe }).__profileSaveProbe);
   expect(probe.options).toHaveLength(1);
@@ -315,7 +316,7 @@ test("malformed profiles and changed source reject without touching current stat
   await openPsd(page);
   const saved = await exportJson(page);
   const idBefore = await page.locator("[data-preset-id]").first().getAttribute("data-preset-id");
-  const originalStorage = await page.evaluate(() => localStorage.getItem("tachie-motion.preset-draft.v2"));
+  const originalStorage = await page.evaluate(() => localStorage.getItem("tachie-motion.character-drafts.v1"));
 
   const broken = [
     { ...saved, version: 99 },
@@ -336,7 +337,7 @@ test("malformed profiles and changed source reject without touching current stat
     await importJson(page, data);
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(page.locator("[data-preset-id]").first()).toHaveAttribute("data-preset-id", idBefore!);
-    expect(await page.evaluate(() => localStorage.getItem("tachie-motion.preset-draft.v2"))).toBe(originalStorage);
+    expect(await page.evaluate(() => localStorage.getItem("tachie-motion.character-drafts.v1"))).toBe(originalStorage);
   }
 
   await expect(page.locator("#character-profile-file")).toBeEnabled();
@@ -349,12 +350,12 @@ test("malformed profiles and changed source reject without touching current stat
     name: "oversized.json", mimeType: "application/json", buffer: Buffer.alloc(32_000_001, 32),
   });
   await expect(page.getByRole("alert")).toContainText("大きすぎます");
-  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.preset-draft.v2"))).toBe(originalStorage);
+  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.character-drafts.v1"))).toBe(originalStorage);
 
   currentFingerprint = "1000:3000";
   await importJson(page, saved);
   await expect(page.getByRole("alert")).toContainText("PSDの内容またはレイヤー構造");
-  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.preset-draft.v2"))).toBe(originalStorage);
+  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.character-drafts.v1"))).toBe(originalStorage);
 });
 
 test("group Open targets reject without replacing edits; custom leaf targets remain supported", async ({ page }) => {
@@ -368,7 +369,7 @@ test("group Open targets reject without replacing edits; custom leaf targets rem
   const beforeIds = await page.locator("[data-preset-id]").evaluateAll((elements) =>
     elements.map((element) => element.getAttribute("data-preset-id")));
   const beforeStorage = await page.evaluate(() =>
-    localStorage.getItem("tachie-motion.preset-draft.v2"));
+    localStorage.getItem("tachie-motion.character-drafts.v1"));
 
   const invalid = structuredClone(saved);
   // Path "0" exists and passes the JSON path/set checks, but is a PSD group.
@@ -381,7 +382,7 @@ test("group Open targets reject without replacing edits; custom leaf targets rem
   expect(await page.locator("[data-preset-id]").evaluateAll((elements) =>
     elements.map((element) => element.getAttribute("data-preset-id")))).toEqual(beforeIds);
   expect(await page.evaluate(() =>
-    localStorage.getItem("tachie-motion.preset-draft.v2"))).toBe(beforeStorage);
+    localStorage.getItem("tachie-motion.character-drafts.v1"))).toBe(beforeStorage);
 
   // Both-on is an existing custom per-leaf assignment; do not prohibit it.
   const valid = structuredClone(saved);
@@ -417,7 +418,7 @@ for (const reservedId of ["__proto__", "constructor", "toString", "hasOwnPropert
     const idsBefore = await page.locator("[data-preset-id]").evaluateAll((elements) =>
       elements.map((element) => element.getAttribute("data-preset-id")));
     const draftBefore = await page.evaluate(() =>
-      localStorage.getItem("tachie-motion.preset-draft.v2"));
+      localStorage.getItem("tachie-motion.character-drafts.v1"));
 
     const invalid = structuredClone(saved);
     invalid.collection.items[0].id = reservedId;
@@ -427,7 +428,7 @@ for (const reservedId of ["__proto__", "constructor", "toString", "hasOwnPropert
     expect(await page.locator("[data-preset-id]").evaluateAll((elements) =>
       elements.map((element) => element.getAttribute("data-preset-id")))).toEqual(idsBefore);
     expect(await page.evaluate(() =>
-      localStorage.getItem("tachie-motion.preset-draft.v2"))).toBe(draftBefore);
+      localStorage.getItem("tachie-motion.character-drafts.v1"))).toBe(draftBefore);
   });
 }
 
@@ -478,7 +479,7 @@ test("import cancel and storage write failure do not mutate the current profile"
   const saved = await exportJson(page);
   await page.getByRole("button", { name: "＋ 作成" }).click();
   await page.getByRole("button", { name: "← 一覧へ" }).click();
-  const previous = await page.evaluate(() => localStorage.getItem("tachie-motion.preset-draft.v2"));
+  const previous = await page.evaluate(() => localStorage.getItem("tachie-motion.character-drafts.v1"));
   // setInputFiles resolves before the async import has completed. Wait for
   // the actual confirmation and for the UI to leave its busy state before
   // attempting a second import; otherwise both dialog handlers can overlap.
@@ -490,7 +491,7 @@ test("import cancel and storage write failure do not mutate the current profile"
   await cancelDialog;
   await expect(page.locator("#character-profile-file")).toBeEnabled();
   await expect(page.locator("[data-preset-id]")).toHaveCount(2);
-  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.preset-draft.v2"))).toBe(previous);
+  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.character-drafts.v1"))).toBe(previous);
 
   await page.evaluate(() => {
     Storage.prototype.setItem = () => { throw new DOMException("Denied", "QuotaExceededError"); };
@@ -503,7 +504,7 @@ test("import cancel and storage write failure do not mutate the current profile"
   await acceptDialog;
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.locator("[data-preset-id]")).toHaveCount(2);
-  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.preset-draft.v2"))).toBe(previous);
+  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.character-drafts.v1"))).toBe(previous);
 });
 
 test("pending editing during async profile read prevents a stale import", async ({ page }) => {
@@ -539,14 +540,14 @@ test("character JSON validates real group paths and the preset mouth switch", as
   expect(saved.collection.motionGroups).toEqual({ mouth: ["0"] });
   expect(saved.collection.items[0].mouthMotionEnabled).toBe(false);
   const before = await page.evaluate(() =>
-    localStorage.getItem("tachie-motion.preset-draft.v2"));
+    localStorage.getItem("tachie-motion.character-drafts.v1"));
 
   const leafAsGroup = structuredClone(saved);
   leafAsGroup.collection.motionGroups.mouth = ["0/0"];
   await importJson(page, leafAsGroup);
   await expect(page.getByRole("alert")).toContainText("動作対象グループ");
   expect(await page.evaluate(() =>
-    localStorage.getItem("tachie-motion.preset-draft.v2"))).toBe(before);
+    localStorage.getItem("tachie-motion.character-drafts.v1"))).toBe(before);
 
   const missingAssignedGroup = structuredClone(saved);
   missingAssignedGroup.collection.motionGroups.mouth = [];
@@ -564,7 +565,7 @@ test("character JSON validates real group paths and the preset mouth switch", as
   await expect(page.getByRole("alert")).toContainText("レイヤーパス");
 
   expect(await page.evaluate(() =>
-    localStorage.getItem("tachie-motion.preset-draft.v2"))).toBe(before);
+    localStorage.getItem("tachie-motion.character-drafts.v1"))).toBe(before);
 });
 
 

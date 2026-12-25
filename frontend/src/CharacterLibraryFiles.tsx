@@ -6,9 +6,10 @@ import type { CharacterDraftCatalog } from "./characterDraftCatalog";
 type Props = {
   disabled: boolean;
   canSave: boolean;
-  begin: () => boolean;
-  finish: () => void;
+  begin: (saving: boolean) => boolean;
+  finish: (saving: boolean) => void;
   snapshot: () => CharacterDraftCatalog;
+  onSaved: (catalog: CharacterDraftCatalog) => void;
   restore: (catalog: CharacterDraftCatalog) => boolean;
 };
 
@@ -19,7 +20,7 @@ export default function CharacterLibraryFiles(props: Props) {
   const [error, setError] = useState("");
 
   async function run(file?: File) {
-    if (props.disabled || !props.begin()) return;
+    if (props.disabled || !props.begin(!file)) return;
     setAction(file ? "load" : "save");
     setMessage("");
     setError("");
@@ -30,6 +31,14 @@ export default function CharacterLibraryFiles(props: Props) {
         const catalog = props.snapshot();
         const result = await saveJsonFile(serializeLibrary(catalog), "tachie-character-library",
           "tachie-characters.json", "全キャラ設定JSON");
+        if (result.status === "saved") {
+          try { props.onSaved(catalog); }
+          catch (failure) {
+            setError("JSONは保存しましたが、キャラを登録できませんでした。" +
+              (failure instanceof Error ? failure.message : String(failure)));
+            return;
+          }
+        }
         setMessage(result.status === "cancelled" ? "保存をキャンセルしました。" :
           `${catalog.groups.length}人分のJSONを保存しました：${result.filename}`);
       }
@@ -37,7 +46,7 @@ export default function CharacterLibraryFiles(props: Props) {
       setError((file ? "読込失敗：" : "JSONを保存できませんでした：") +
         (failure instanceof Error ? failure.message : String(failure)));
     } finally {
-      props.finish();
+      props.finish(!file);
       setAction(null);
     }
   }

@@ -10,6 +10,7 @@ export default function App() {
   const [speechVisited, setSpeechVisited] = useState(false);
   const [productionVisited, setProductionVisited] = useState(false);
   const [projectBusy, setProjectBusy] = useState(false);
+  const [savingLibrary, setSavingLibrary] = useState(false);
   // Keep the WAV references alive while the preset screen is mounted so a
   // preset cannot be deleted out from under an existing utterance or point.
   const [utterances, setUtterances] = useState<UtteranceItem[]>([]);
@@ -22,15 +23,15 @@ export default function App() {
 
   return <>
     <nav className="app-mode-tabs" aria-label="画面切り替え">
-      <button type="button" disabled={projectBusy} aria-pressed={screen === "presets"}
+      <button type="button" disabled={projectBusy || savingLibrary} aria-pressed={screen === "presets"}
         onClick={() => setScreen("presets")}>プリセット</button>
-      <button type="button" disabled={projectBusy} aria-pressed={screen === "speech"}
+      <button type="button" disabled={projectBusy || savingLibrary} aria-pressed={screen === "speech"}
         onClick={() => {
           if (editor.current && !editor.current.confirmLeave()) return;
           setSpeechVisited(true);
           setScreen("speech");
         }}>セリフ</button>
-      <button type="button" disabled={projectBusy} aria-pressed={screen === "production"}
+      <button type="button" disabled={projectBusy || savingLibrary} aria-pressed={screen === "production"}
         onClick={() => {
           if (editor.current && !editor.current.confirmLeave()) return;
           setProductionVisited(true);
@@ -39,7 +40,7 @@ export default function App() {
         制作（試作）
       </button>
     </nav>
-    {screen === "presets" && <CharacterPresetWorkspace ref={editor} utterances={utterances}
+    {screen === "presets" && <CharacterPresetWorkspace ref={editor} onSaving={setSavingLibrary} utterances={utterances}
       isWavRegistrationPending={() => pendingWavRegistrations.current > 0} />}
     {speechVisited && <div hidden={screen !== "speech"}>
       <UtteranceWorkspace active={screen === "speech"}

@@ -1,3 +1,4 @@
+import { validateOutputName } from "./nameTemplate";
 import { useRef, useState } from "react";
 import ProductionLibrary from "./ProductionLibrary";
 import { profileFromDraft, verifyProfile } from "./characterLibrary";
@@ -111,6 +112,10 @@ export default function ProductionWorkspace({
       for (const id of ids) {
         const group = snapshot.catalog.groups.find(g => g.id === id);
         if (!group) throw new Error("キャラが見つかりません");
+        try { validateOutputName(group.name); }
+        catch (failure) {
+          throw new Error(`「${group.name}」は制作に使用できません。「プリセット」の「キャラ名変更」で変更してください。${reason(failure)}`);
+        }
         const profile = profileFromDraft(group);
         try { await verifyProfile(profile); }
         catch (failure) { throw new Error(`「${group.name}」: ${reason(failure)}`); }
