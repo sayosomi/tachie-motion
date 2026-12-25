@@ -104,6 +104,18 @@ export function selectCharacterDraftGroup(
   return checked({ ...catalog, selectedId: id });
 }
 
+/** Delete only the group identified in the confirmation dialog. */
+export function removeCharacterDraftGroup(
+  catalog: CharacterDraftCatalog, id: string,
+): CharacterDraftCatalog {
+  if (catalog.selectedId !== id) throw new Error("削除対象のキャラが切り替わりました");
+  const index = catalog.groups.findIndex(group => group.id === id);
+  if (index < 0) throw new Error("キャラが見つかりません");
+  const groups = catalog.groups.filter(group => group.id !== id);
+  const selectedId = groups[index]?.id ?? groups[index - 1]?.id ?? null;
+  return checked({ ...catalog, groups, selectedId });
+}
+
 export function renameCharacterDraftGroup(
   catalog: CharacterDraftCatalog, id: string, name: string,
 ): CharacterDraftCatalog {

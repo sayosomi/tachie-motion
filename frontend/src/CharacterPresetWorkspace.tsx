@@ -4,7 +4,7 @@ import type { UtteranceItem } from "./utteranceItems";
 import { readPresetDraft, type PresetDraftStore } from "./presetDraftStorage";
 import {
   CHARACTER_DRAFT_CATALOG_KEY, addCharacterDraftGroup, commitCharacterDraftCatalog,
-  readCharacterDraftCatalog, renameCharacterDraftGroup, selectCharacterDraftGroup,
+  readCharacterDraftCatalog, removeCharacterDraftGroup, renameCharacterDraftGroup, selectCharacterDraftGroup,
   updateCharacterDraftGroup, type CatalogSnapshot, type CharacterDraftCatalog,
 } from "./characterDraftCatalog";
 
@@ -155,6 +155,16 @@ export default function CharacterPresetWorkspace(props: Props) {
     }
   }
 
+  function removeSelected() {
+    if (!selected || form) return;
+    const count = selected.draft?.collection.items.length ?? 0;
+    if (!window.confirm(
+      `「${selected.name}」とプリセット${count}件をこのブラウザから削除しますか？\n` +
+      "この操作は元に戻せません。PSD原本、保存済みJSON、制作中のプロジェクトには影響しません。",
+    )) return;
+    change(catalog => removeCharacterDraftGroup(catalog, selected.id));
+  }
+
   function submit() {
     const ok = change((catalog) => {
       if (form === "rename" && scope) return renameCharacterDraftGroup(catalog, scope, name);
@@ -177,6 +187,8 @@ export default function CharacterPresetWorkspace(props: Props) {
             onClick={() => startForm("copy")}>従来のプリセットをキャラ登録</button>}
           {scope && <button type="button" className="secondary" disabled={access !== "ready"}
             onClick={() => startForm("rename")}>キャラ名変更</button>}
+          {scope && <button type="button" className="secondary" disabled={!!form || access !== "ready"}
+            onClick={removeSelected}>キャラを削除</button>}
         </div>
       </div>
       {access === "loading" && <p className="hint">キャラ別設定の編集ロックを確認中です。別タブで編集中の場合は、そのタブを閉じてください。</p>}

@@ -247,6 +247,9 @@ test("character profile exports feed the v5 project without mixing presets or li
   await page.locator("#preset-name").press("Tab");
   await page.getByRole("button", { name: "← 一覧へ" }).click();
   await expect(page.locator("[data-preset-id]").nth(1).getByText("変更後A", { exact: true })).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "キャラを削除" }).click();
+  expect((await catalog(page)).groups.map((group: {name: string}) => group.name)).toEqual(["B"]);
   await page.getByRole("button", { name: "制作（試作）" }).click();
   await expect(initialA.locator("option")).toHaveText(["通常", "笑顔A"]);
   await page.getByRole("button", { name: "制作JSONを保存", exact: true }).click();

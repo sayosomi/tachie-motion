@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   CHARACTER_DRAFT_CATALOG_KEY, addCharacterDraftGroup, commitCharacterDraftCatalog,
   emptyCharacterDraftCatalog, parseCharacterDraftCatalog, readCharacterDraftCatalog,
-  renameCharacterDraftGroup, selectCharacterDraftGroup, updateCharacterDraftGroup,
+  removeCharacterDraftGroup, renameCharacterDraftGroup, selectCharacterDraftGroup, updateCharacterDraftGroup,
 } from "../src/characterDraftCatalog";
 import type { PresetDraft } from "../src/presetDraftStorage";
 
@@ -109,4 +109,16 @@ test("malformed catalog reads never reset or overwrite existing storage", () => 
   expect(storage.getItem(CHARACTER_DRAFT_CATALOG_KEY)).toBe(invalid);
   expect(() => commitCharacterDraftCatalog(storage, null, emptyCharacterDraftCatalog())).toThrow();
   expect(storage.getItem(CHARACTER_DRAFT_CATALOG_KEY)).toBe(invalid);
+});
+
+test("only the confirmed selection can be removed, selecting next then previous", () => {
+  const a = addCharacterDraftGroup(emptyCharacterDraftCatalog(), "a", "A");
+  const b = addCharacterDraftGroup(a, "b", "B");
+  const c = addCharacterDraftGroup(b, "c", "C");
+  expect(() => removeCharacterDraftGroup(c, "b")).toThrow();
+  const ac = removeCharacterDraftGroup(selectCharacterDraftGroup(c, "b"), "b");
+  expect(ac.groups).toEqual([c.groups[0], c.groups[2]]);
+  expect(ac.selectedId).toBe("c");
+  expect(removeCharacterDraftGroup(ac, "c")).toEqual(a);
+  expect(removeCharacterDraftGroup(a, "a")).toEqual(emptyCharacterDraftCatalog());
 });
