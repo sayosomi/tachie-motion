@@ -66,3 +66,43 @@ for (const source of ["PSD", "JSON"]) {
     await expect(page.locator("#preset-name")).toHaveValue("新規編集");
   });
 }
+
+for (const fail of [false, true]) {
+  test(`first registration waits for recovery and handles ${fail ? "failure" : "success"}`, async ({ page }) => {
+    await mocks(page);
+    await page.goto("/");
+    await loadPsd(page, aPath);
+    await page.getByRole("button", { name: "＋ 作成" }).click();
+    await page.locator("#preset-name").fill("今日の作業");
+    await page.locator("#preset-name").press("Tab");
+    const saved = await page.evaluate(k => localStorage.getItem(k), legacyKey);
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/psd", async route => {
+      await hold;
+      if (fail) await route.abort();
+      else await route.fallback();
+    }, { times: 1 });
+    await page.reload();
+    await page.getByRole("button", { name: "＋ キャラ追加" }).click();
+    await page.getByLabel("キャラ管理の名前").fill("A");
+    const submit = page.getByRole("button", { name: "確定", exact: true });
+    await expect(submit).toBeDisabled();
+    release();
+    await expect(submit).toBeEnabled();
+    if (fail) {
+      let prompt = "";
+      page.once("dialog", d => { prompt = d.message(); return d.dismiss(); });
+      await submit.click();
+      expect(prompt).toContain("復元できません");
+      await expect(submit).toBeVisible();
+      expect(await catalog(page)).toBeNull();
+      expect(await page.evaluate(k => localStorage.getItem(k), legacyKey)).toBe(saved);
+    } else {
+      await submit.click();
+      expect((await catalog(page)).groups[0].draft).toEqual(JSON.parse(saved!));
+      await page.reload();
+      await expect(page.getByText("今日の作業", { exact: true })).toBeVisible();
+    }
+  });
+}

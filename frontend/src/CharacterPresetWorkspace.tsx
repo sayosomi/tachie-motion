@@ -1,8 +1,8 @@
 import { presetUrl } from "./presetNavigation";
 import { type Ref, useImperativeHandle, useEffect, useRef, useState } from "react";
-import PresetWorkspace from "./PresetWorkspace";
+import PresetWorkspace, { type InitialRegistration } from "./PresetWorkspace";
 import type { UtteranceItem } from "./utteranceItems";
-import type { PresetDraft, PresetDraftStore } from "./presetDraftStorage";
+import type { PresetDraftStore } from "./presetDraftStorage";
 import {
   CHARACTER_DRAFT_CATALOG_KEY, addCharacterDraftGroup, commitCharacterDraftCatalog,
   readCharacterDraftCatalog, removeCharacterDraftGroup, renameCharacterDraftGroup, selectCharacterDraftGroup,
@@ -26,7 +26,7 @@ function message(error: unknown): string {
 /** Each character owns its preset recovery snapshot. The existing legacy
  * single-character editor and export path retain their original storage. */
 export default function CharacterPresetWorkspace(props: Props) {
-  const initialDraft = useRef<PresetDraft | null>(null);
+  const [initial, setInitial] = useState<InitialRegistration>({ pending: true, failed: false, draft: null });
   const snapshotRef = useRef<CatalogSnapshot | null>(null);
   const ownsLock = useRef(false);
   const generation = useRef(0);
@@ -176,14 +176,25 @@ export default function CharacterPresetWorkspace(props: Props) {
     change(catalog => removeCharacterDraftGroup(catalog, selected.id));
   }
 
+  const registeringFirst = form === "add" && snapshot?.raw === null;
+  const waiting = registeringFirst && initial.pending;
+
   function submit() {
+    if (waiting) return;
+    if (registeringFirst && initial.failed && !window.confirm(
+      "前回の編集を復元できませんでした。空のキャラを登録すると前回の編集に戻れません。登録を続けますか？",
+    )) return;
     const ok = change((catalog) => {
       if (form === "rename" && scope) return renameCharacterDraftGroup(catalog, scope, name);
       if (form !== "add") throw new Error("キャラ追加操作が不正です");
       return addCharacterDraftGroup(catalog, crypto.randomUUID(), name,
-        catalog.groups.length === 0 ? initialDraft.current : null);
+        registeringFirst ? initial.draft : null);
     });
-    if (ok) { setName(""); setForm(null); }
+    if (ok) {
+      if (registeringFirst) setInitial({ pending: false, failed: false, draft: null });
+      setName("");
+      setForm(null);
+    }
   }
 
   return <>
@@ -206,13 +217,14 @@ export default function CharacterPresetWorkspace(props: Props) {
           onClick={() => switchGroup(group.id)}>{group.name}</button>)}
       </div>}
       {form && <form className="input-row" onSubmit={(event) => { event.preventDefault(); submit(); }}>
-        {form === "add" && snapshot?.raw === null &&
-          <span className="hint">すでにPSDを開いている場合は、編集中のプリセットもこのキャラに登録します。</span>}
+        {waiting && <span className="hint">PSDの読み込みが終わると登録できます。</span>}
+        {registeringFirst && !waiting && initial.draft &&
+          <span className="hint">編集中のプリセットもこのキャラに登録します。</span>}
         <label>キャラ名
           <input aria-label="キャラ管理の名前" value={name}
             onChange={(event) => setName(event.target.value)} required />
         </label>
-        <button type="submit" disabled={!name.trim()}>確定</button>
+        <button type="submit" disabled={waiting || !name.trim()}>確定</button>
         <button type="button" className="secondary" onClick={() => setForm(null)}>キャンセル</button>
       </form>}
       {error && <p role="alert" className="hint warning">{error}</p>}
@@ -222,7 +234,7 @@ export default function CharacterPresetWorkspace(props: Props) {
     </section>
     {access === "ready" && (scope || snapshot?.raw === null) &&
       <PresetWorkspace key={scope ? "character:" + scope : "initial"}
-      initialDraft={scope ? undefined : initialDraft}
+      onInitialRegistration={snapshot?.raw === null ? setInitial : undefined}
       utterances={scope ? noUtterances : props.utterances}
       isWavRegistrationPending={scope ? noPendingWavs : props.isWavRegistrationPending}
       characterId={scope ?? null} draftStore={draftStore} />}

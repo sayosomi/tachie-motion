@@ -1,5 +1,5 @@
 import { currentPresetId, presetUrl } from "./presetNavigation";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BlinkTiming } from "./blinkTiming";
 import type { Layer } from "./LayerTree";
 import PresetDetail from "./PresetDetail";
@@ -48,12 +48,18 @@ function signature(preset: UnifiedPreset): string {
 
 const empty: Presets = { items: [], defaultId: null };
 
-export default function PresetWorkspace({ utterances, isWavRegistrationPending, draftStore, characterId, initialDraft }: {
+export type InitialRegistration = {
+  pending: boolean;
+  failed: boolean;
+  draft: PresetDraft | null;
+};
+
+export default function PresetWorkspace({ utterances, isWavRegistrationPending, draftStore, characterId, onInitialRegistration }: {
   utterances: readonly UtteranceItem[];
   isWavRegistrationPending: () => boolean;
   draftStore?: PresetDraftStore;
   characterId: string | null;
-  initialDraft?: RefObject<PresetDraft | null>;
+  onInitialRegistration?: (state: InitialRegistration) => void;
 }) {
   const [psdPath, setPsdPath] = useState("");
   const [loadedPath, setLoadedPath] = useState("");
@@ -89,12 +95,15 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
   }, []);
   // Only a PSD actually open in this editor may seed the first character.
   useLayoutEffect(() => {
-    if (!initialDraft || !psd?.fingerprint || !loadedPath) return;
-    initialDraft.current = {
-      version: 2, path: loadedPath, fingerprint: psd.fingerprint, collection, nameDrafts,
-    };
-    return () => { initialDraft.current = null; };
-  }, [initialDraft, psd, loadedPath, collection, nameDrafts]);
+    if (!onInitialRegistration) return;
+    onInitialRegistration({
+      pending: checkingRecovery || busy,
+      failed: !psd && (invalidRecovery || !!savedRecovery.current),
+      draft: psd?.fingerprint && loadedPath
+        ? { version: 2, path: loadedPath, fingerprint: psd.fingerprint, collection, nameDrafts }
+        : null,
+    });
+  }, [onInitialRegistration, checkingRecovery, busy, invalidRecovery, psd, loadedPath, collection, nameDrafts]);
 
   const pendingNameEdit = collection.items.some((preset) =>
     Object.hasOwn(nameDrafts, preset.id) && nameDrafts[preset.id] !== preset.name);
