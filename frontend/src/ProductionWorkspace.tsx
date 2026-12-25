@@ -86,35 +86,37 @@ export default function ProductionWorkspace({
     }
   }
 
-  const [blurEpoch, setBlurEpoch] = useState(0);
   const lastCheck = useRef<{ snapshot: CatalogSnapshot; epoch: number } | null>(null);
   useLayoutEffect(() => {
     const snapshot = library.snapshot;
     const epoch = projectEpoch.current;
     if (!active || !snapshot || busy || locked.current ||
         (lastCheck.current?.snapshot === snapshot && lastCheck.current.epoch === epoch)) return;
-    // A storage event from another tab must not disable a field before its blur commit.
-    const field = document.activeElement;
-    if (field instanceof HTMLInputElement && field.closest(".production-workspace")) {
-      const resume = () => window.setTimeout(() => setBlurEpoch(value => value + 1), 0);
-      field.addEventListener("blur", resume, { once: true });
-      return () => field.removeEventListener("blur", resume);
-    }
-    lastCheck.current = { snapshot, epoch };
+    // Never disable inputs during background checks. A blur commit, save or
+    // project replacement invalidates this result and starts from the latest state.
     const updates = expressionUpdates(project, snapshot);
-    if (!updates.length || !begin()) return;
+    const checked = { snapshot, epoch };
+    if (!updates.length) {
+      lastCheck.current = checked;
+      return;
+    }
+    let cancelled = false;
     void (async () => {
       let next = project;
       const failures: string[] = [];
       for (const update of updates) {
         try { next = await update(next); }
         catch (error) { failures.push(reason(error)); }
+        if (cancelled) return;
       }
+      if (locked.current) return;
       assertCurrentLibrary(snapshot);
+      lastCheck.current = checked;
       setProject(next);
       if (failures.length) setError("表情を追加できませんでした。" + failures.join("　"));
-    })().catch(error => setError(reason(error))).finally(() => lock(false));
-  }, [active, busy, library.snapshot, project, blurEpoch]);
+    })().catch(error => { if (!cancelled) setError(reason(error)); });
+    return () => { cancelled = true; };
+  }, [active, busy, library.snapshot, project]);
 
   const pendingSpeakers = project.wavs.filter(unassigned);
 

@@ -439,9 +439,8 @@ test("a new mouth binding from another tab preserves a pending wait edit", async
     localStorage.setItem(key, JSON.stringify(catalog));
     window.dispatchEvent(new StorageEvent("storage", { key }));
   });
-  await expect(wait).toBeFocused();
-  await wait.press("Tab");
   await expect(page.getByRole("combobox", { name: /^初期プリセット:/ }).locator("option")).toHaveCount(3);
+  await expect(wait).toBeFocused();
   const saved = await save(page);
   expect(saved.wavs[0].waitSecondsOverride).toBe("1.25");
   expect(saved.characters[0].profile.collection.motionGroups.mouth).toEqual(["0"]);
