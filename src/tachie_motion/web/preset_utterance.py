@@ -17,7 +17,7 @@ from tachie_motion.web.aiueo_renderer import (
 )
 from tachie_motion.presets import LayerState, LayerStateSet
 from tachie_motion.web.eye_renderer import validate_closed_eye, render_blink_states
-from tachie_motion.psd.crop import write_fixed_crop_png
+from tachie_motion.psd.crop import scale_crop, write_fixed_crop_png
 from tachie_motion.psd.tree import walk_layers
 from tachie_motion.psd.visibility import parse_index_path, resolve_layer
 from tachie_motion.render.sequence import encode_prores_sequence
@@ -126,6 +126,7 @@ def export_preset_utterance(
     blink_timing: dict | None = None,
     timeline_changes: list[dict] | None = None,
     protect_otio_references: bool = False,
+    include_audio: bool = True, scale_divisor: int = 1,
     progress: tuple[ExportProgress, str] | None = None,
 ):
     """Generate a preset-backed PCM MOV with optional OTIO for callers that need it.
@@ -256,6 +257,8 @@ def export_preset_utterance(
         report("PSD画像合成完了", 25)
         if psd_snapshot_token(str(psd_path)) != fingerprint:
             raise ValueError("PSD changed during rendering; nothing was published")
+        for image in set(pngs):
+            scale_crop(image, scale_divisor)
         staged_mov = directory / "staged.mov"
         def on_frame(written: int, total: int) -> None:
             report("映像フレームをFFmpegへ送信中",
@@ -278,17 +281,20 @@ def export_preset_utterance(
         report("PCM音声を結合・検証中", 80)
         # Reuse the already-verified compressed video packets. The mux is
         # separately checked for identical video packets and decoded PCM.
-        pcm_mov = directory / "pcm.mov"
-        mux_verified_pcm(
-            staged_mov, wav, pcm_mov,
-            expected_samples=schedule.sample_count,
-            expected_sample_rate=schedule.sample_rate,
-            expected_channels=schedule.channels,
-            expected_sample_width_bits=schedule.sample_width_bits,
-            expected_pcm_sha256=schedule.pcm_sha256,
-            **({"check_cancel": check_cancel} if progress else {}),
-        )
-        report("PCM音声の照合完了", 93)
+        if include_audio:
+            pcm_mov = directory / "pcm.mov"
+            mux_verified_pcm(
+                staged_mov, wav, pcm_mov,
+                expected_samples=schedule.sample_count,
+                expected_sample_rate=schedule.sample_rate,
+                expected_channels=schedule.channels,
+                expected_sample_width_bits=schedule.sample_width_bits,
+                expected_pcm_sha256=schedule.pcm_sha256,
+                **({"check_cancel": check_cancel} if progress else {}),
+            )
+            report("PCM音声の照合完了", 93)
+        else:
+            pcm_mov = staged_mov
         if source_identity is not None:
             # Nothing may reach the public output names after the WAV changes.
             verify_wav_source(wav, source_identity)

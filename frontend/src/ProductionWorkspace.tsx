@@ -1,3 +1,4 @@
+import ProductionExport from "./ProductionExport";
 import { expressionUpdates } from "./productionExpressions";
 import { addLibraryCharacter, assertCurrentLibrary, inferSpeakers, unassigned } from "./productionSpeakers";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -202,7 +203,7 @@ export default function ProductionWorkspace({
 
   return <main className="app utterance-workspace production-workspace">
     <div className="production-title">
-      <h1>制作プロジェクト <small>v5 · MOV／OTIO 書き出し未対応</small></h1>
+      <h1>制作プロジェクト <small>v5</small></h1>
     <ProductionProjectFiles project={project} disabled={busy}
       onBusyChange={lock} onRestore={(next) => {
         projectEpoch.current++;
@@ -212,6 +213,7 @@ export default function ProductionWorkspace({
         setStatus("");
       }} />
 
+    <ProductionExport project={project} disabled={busy} begin={begin} finish={() => lock(false)} />
     </div>
     <details className="shared">
       <summary>制作設定　<small>{project.naming.projectName}　·　{project.fps} fps　·　間隔 {project.waitSeconds} 秒</small></summary>

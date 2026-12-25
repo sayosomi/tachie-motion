@@ -445,3 +445,23 @@ test("a new mouth binding from another tab preserves a pending wait edit", async
   expect(saved.wavs[0].waitSecondsOverride).toBe("1.25");
   expect(saved.characters[0].profile.collection.motionGroups.mouth).toEqual(["0"]);
 });
+
+test("production exports current WAV order to a separately selected directory", async ({ page }) => {
+  await setup(page);
+  await start(page);
+  await addCharacter(page, firstPsd, "a", "あんこ");
+  await addWav(page);
+  const before = await save(page);
+  let submitted;
+  await page.route("**/api/production/export", route => {
+    submitted = route.request().postDataJSON();
+    return route.fulfill({ json: { otio: "/tmp/new/project.otio", movies: 1, stills: 1 } });
+  });
+  await page.locator(".production-export > summary").click();
+  await page.locator("#production-output-advanced summary").click();
+  await page.locator("#production-output").fill("/tmp");
+  await page.getByRole("button", { name: "全員分を書き出す" }).click();
+  await expect(page.locator(".production-export [role=status]")).toContainText("/tmp/new/project.otio");
+  expect(submitted).toEqual({ project: before, output_dir: "/tmp" });
+  expect(await save(page)).toEqual(before);
+});

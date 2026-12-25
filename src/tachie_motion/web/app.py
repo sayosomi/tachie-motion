@@ -756,6 +756,22 @@ async def export(payload: ExportRequest):
         raise bad_request(exc) from exc
 
 
+class ProductionExportRequest(BaseModel):
+    project: dict
+    output_dir: str
+
+
+@app.post("/api/production/export")
+async def production_export(payload: ProductionExportRequest):
+    from .production_export import export_production
+    try:
+        async with app.state.export_lock:
+            app.state.batch.require_idle()
+            return await asyncio.to_thread(export_production, payload.project, payload.output_dir)
+    except (ValueError, OSError, RuntimeError, KeyError, TypeError, AttributeError, IndexError) as exc:
+        raise bad_request(exc) from exc
+
+
 @app.get("/")
 def index():
     index_file = FRONTEND_DIST / "index.html"

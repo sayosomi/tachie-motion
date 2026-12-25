@@ -1,5 +1,9 @@
 # Architecture proposal
 
+## 制作v5の一括書き出し（#70〜#73）
+
+POST /api/production/export は制作v5と保存先を受け取り、既存の書き出しロック下でキャラごとにWAV順に生成する。映像と静止画には同じ固定クロップ・倍率を適用し、音声は話者MOVまたは元WAVを参照する。非公開作業フォルダ内で生成と素材再確認を終え、新規名へ排他的に移動する。既存成果物の更新・履歴再利用は行わない。
+
 ## Production v5 audio preview (D38)
 
 The selected row posts its path and registered WAV `source_identity` to `/api/wav-playback` for both playback and waveform display. The server verifies the open file before and after reading at most 128 MiB. It serves the verified bytes directly. Switching rows or leaving production cancels pending audio and stops playback. References below to the separate v4 speech screen and its export controls describe the retired UI.

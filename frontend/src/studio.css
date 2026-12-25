@@ -164,3 +164,8 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 .matrix .wav-grip[draggable=true]:hover { color:var(--foam) }
 .matrix tr[data-insert=before] td { box-shadow:inset 0 3px var(--foam) }
 .matrix tr[data-insert=after] td { box-shadow:inset 0 -3px var(--foam) }
+.production-export[open] { flex-basis:100% }
+.production-title .production-export { border:1px solid var(--iris); padding:8px 12px; border-radius:12px; overflow-wrap:anywhere }
+.production-export summary { color:var(--iris); cursor:pointer; font-weight:700 }
+.production-export .native-file-picker { margin:10px 0 }
+.production-export [role=status] { color:var(--foam); user-select:all }

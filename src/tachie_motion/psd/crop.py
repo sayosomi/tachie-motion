@@ -57,3 +57,14 @@ def write_fixed_crop_png(
     output.parent.mkdir(parents=True, exist_ok=True)
     full.crop(bounds.box).save(output)
     return CropReport(bounds=bounds, alpha_box=alpha_box)
+
+
+def scale_crop(path: Path, divisor: int) -> None:
+    """Apply identical rounding to rendered poses and stills before encoding."""
+    if divisor == 1:
+        return
+    from PIL import Image
+    with Image.open(path) as image:
+        size = tuple(max(1, (n + divisor - 1) // divisor) for n in image.size)
+        scaled = image.resize(size, Image.Resampling.LANCZOS)
+    scaled.save(path)
