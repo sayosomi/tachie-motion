@@ -149,3 +149,10 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 .cast-tabs button { white-space:normal; overflow-wrap:anywhere; font-size:13px }
 .cast-tabs [aria-pressed=true] { background:var(--iris); color:var(--base) }
 .matrix [data-focused=true] select { border-color:var(--iris); box-shadow:0 0 0 1px var(--iris) }
+.drop-hint { color:var(--foam); font-size:12px; border:1px dashed var(--line); padding:7px 12px; border-radius:8px }
+.drop-hint:empty { display:none }
+.drop-overlay {
+  position:fixed; inset:12px; z-index:3000; display:grid; place-items:center; pointer-events:none;
+  background:#191724e0; border:2px dashed var(--foam); border-radius:16px; color:var(--foam);
+  font-weight:700; font-size:clamp(16px,3vw,32px);
+}

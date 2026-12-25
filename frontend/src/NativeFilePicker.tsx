@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import FinderDrop, { dropMetadata } from "./FinderDrop";
+import { useEffect, useRef, useState } from "react";
 
 export type PickerKind = "psd" | "wav" | "output_dir";
 type Props = {
@@ -8,6 +9,7 @@ type Props = {
   value: string;
   disabled?: boolean;
   multiple?: boolean;
+  acceptDrop?: boolean;
   onSelectedMany?: (paths: string[]) => void | boolean | Promise<void | boolean>;
   onChange: (path: string) => void;
   onSelected: (path: string) => void | boolean | Promise<void | boolean>;
@@ -44,7 +46,7 @@ const localEditor = (location.hostname === "127.0.0.1" || location.hostname === 
   location.protocol === "http:" && ["8765", "8768"].includes(location.port);
 
 export default function NativeFilePicker({
-  id, kind, label, value, disabled = false, multiple = false,
+  id, kind, label, value, disabled = false, multiple = false, acceptDrop = false,
   onSelectedMany, onChange, onSelected, onPickStart, onPickFinish,
   applyLabel, onApply,
 }: Props) {
@@ -65,23 +67,31 @@ export default function NativeFilePicker({
     return () => abort.abort();
   }, []);
 
-  async function choose() {
-    if (!localEditor || !available || disabled || picking) return;
+  const running = useRef(false);
+  async function choose(files?: File[]) {
+    if (disabled || running.current) return;
+    if (!localEditor || !available) {
+      setPickerError("ドロップにはMac専用ランチャーが必要です。");
+      return;
+    }
     // The owner must lock synchronously, before awaiting Finder. Otherwise
     // another edit/import can replace the state captured by onSelected.
     if (onPickStart && !onPickStart()) return;
+    running.current = true;
     setPicking(true);
     setPickerError("");
     try {
-      const response = await fetch(PICKER + "/pick", {
+      const response = await fetch(PICKER + (files ? "/drop" : "/pick"), {
         method: "POST", mode: "cors",
         headers: { "Content-Type": "application/json", "X-Tachie-Picker": "1" },
-        body: JSON.stringify({ kind, initial_dir: lastDirectory(kind), ...(multiple ? { multiple: true } : {}) }),
+        body: JSON.stringify(files ? { kind, files: dropMetadata(files, kind) } :
+          { kind, initial_dir: lastDirectory(kind), ...(multiple ? { multiple: true } : {}) }),
       });
       const answer = await response.json() as {
         status?: "selected" | "cancelled"; path?: string; paths?: string[]; detail?: string;
       };
-      if (!response.ok) throw new Error(answer.detail || "Finderを開けませんでした");
+      if (!response.ok) throw new Error(typeof answer.detail === "string" ? answer.detail :
+        files ? "ドロップを確認できません。Mac専用ランチャーを再起動してください。" : "Finderを開けませんでした");
       if (answer.status === "cancelled") return;
       if (answer.status !== "selected") {
         throw new Error("ファイル選択の応答が不正です");
@@ -105,6 +115,7 @@ export default function NativeFilePicker({
     } catch (err) {
       setPickerError(err instanceof Error ? err.message : String(err));
     } finally {
+      running.current = false;
       setPicking(false);
       onPickFinish?.();
     }
@@ -118,6 +129,8 @@ export default function NativeFilePicker({
         {picking ? "選択中…" : kind === "output_dir" ? "フォルダを選ぶ" : "Finderで選ぶ"}
       </button>
     </div>
+    {acceptDrop && kind !== "output_dir" && <FinderDrop kind={kind} available={available}
+      disabled={!!disabled || picking} onFiles={files => { void choose(files); }} />}
     {value && <p className="picker-selected" title={value}>{value.split("/").filter(Boolean).at(-1) || value}</p>}
     {!available && <p className="hint">
       {localEditor ? "Finder選択を使うにはMac専用ランチャーで起動してください。" :

@@ -8,7 +8,7 @@ import ProductionCharacterNameField from "./ProductionCharacterNameField";
 import ProductionProjectFiles from "./ProductionProjectFiles";
 import ProductionWavEditor from "./ProductionWavEditor";
 import {
-  addProductionCharacter, addProductionWav, checkedProductionEdit,
+  addProductionCharacter, addProductionWavs, checkedProductionEdit,
   initialProductionProject, removeProductionCharacter,
 } from "./multiProjectEditing";
 import type { NextProjectFile } from "./multiProjectFile";
@@ -80,24 +80,34 @@ export default function ProductionWorkspace({
     }
   }
 
-  async function addWav(path: string, fromFinder = false): Promise<boolean> {
+  async function addWavs(paths: string[], fromFinder = false): Promise<boolean> {
     // From Finder, beginPicker already acquired the lock before /pick.
     if (fromFinder ? !isCurrentPicker() : !begin()) return false;
+    let checking = "";
     try {
-      const result = await inspect<WavData>("wav", path);
-      if (fromFinder && !isCurrentPicker()) return false;
-      const entry = {
-        id: crypto.randomUUID(), wavPath: path, wav: result,
-        speakerId: null, speakerManual: false,
-        waitAfter: true, waitSecondsOverride: null,
-      };
-      const next = addProductionWav(project, entry);
-      setProject(next);
+      const entries = [];
+      for (const path of paths) {
+        if (paths.length > 1) setStatus(`WAVを確認中　${entries.length + 1} / ${paths.length}`);
+        checking = path.split("/").at(-1) ?? "";
+        const wav = await inspect<WavData>("wav", path);
+        if (fromFinder && !isCurrentPicker()) return false;
+        entries.push({
+          id: crypto.randomUUID(), wavPath: path, wav,
+          speakerId: null, speakerManual: false,
+          waitAfter: true, waitSecondsOverride: null,
+        });
+      }
+      checking = "";
+      setProject(addProductionWavs(project, entries));
       setWavPath("");
-      setStatus("WAVを登録しました。話者は「キャラなし」のままです。");
+      setStatus(paths.length === 1 ? "WAVを登録しました。話者は「キャラなし」のままです。" :
+        `WAVを${paths.length}件登録しました。`);
       return true;
     } catch (failure) {
-      setError("WAVを登録できません：" + reason(failure));
+      setStatus("");
+      const source = checking ? checking + "　" : "";
+      const note = paths.length > 1 ? " 今回の追加は取り消しました。" : "";
+      setError("WAVを登録できません：" + source + reason(failure) + note);
       return false;
     } finally {
       if (!fromFinder) lock(false);
@@ -114,7 +124,7 @@ export default function ProductionWorkspace({
         if (!group) throw new Error("キャラが見つかりません");
         try { validateOutputName(group.name); }
         catch (failure) {
-          throw new Error(`「${group.name}」は制作に使用できません。「プリセット」の「キャラ名変更」で変更してください。${reason(failure)}`);
+          throw new Error(`「${group.name}」は制作に使用できません。「キャラクター」の「キャラ名変更」で変更してください。${reason(failure)}`);
         }
         const profile = profileFromDraft(group);
         try { await verifyProfile(profile); }
@@ -239,12 +249,13 @@ export default function ProductionWorkspace({
 
     <section className="project-edit-section" aria-label="WAV登録">
       <h2>WAVを追加</h2>
-      <NativeFilePicker id="production-wav-path" kind="wav" label="音声WAV"
+      <NativeFilePicker id="production-wav-path" kind="wav" multiple acceptDrop label="音声WAV"
         value={wavPath} disabled={busy}
         onPickStart={beginPicker} onPickFinish={finishPicker}
         onChange={(path) => { if (!locked.current) setWavPath(path); }}
-        onSelected={(path) => addWav(path, true)}
-        onApply={() => { void addWav(wavPath); }} applyLabel="WAVを登録" />
+        onSelected={(path) => addWavs([path], true)}
+        onSelectedMany={paths => addWavs(paths, true)}
+        onApply={() => { void addWavs([wavPath]); }} applyLabel="WAVを登録" />
     </section>
     <ProductionWavEditor active={active} key={projectEpoch.current} project={project} disabled={busy}
       onSelectWav={id => {

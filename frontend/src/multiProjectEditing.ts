@@ -42,20 +42,20 @@ export function addProductionCharacter(
   });
 }
 
-export function addProductionWav(
-  project: NextProjectFile, entry: SharedProjectWav,
+export function addProductionWavs(
+  project: NextProjectFile, entries: SharedProjectWav[],
 ): NextProjectFile {
   return checkedProductionEdit({
     ...project,
-    wavs: [...project.wavs, entry],
-    selectedWavId: entry.id,
+    wavs: [...project.wavs, ...entries],
+    selectedWavId: entries[0].id,
     characters: project.characters.map((character) => ({
       ...character,
-      animations: [...character.animations, {
+      animations: [...character.animations, ...entries.map(entry => ({
         wavId: entry.id,
         presetId: character.profile.collection.defaultId!,
         presetChanges: [], lipModeOverride: null,
-      }],
+      }))],
     })),
   });
 }

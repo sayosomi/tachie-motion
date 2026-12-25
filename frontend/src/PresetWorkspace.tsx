@@ -426,7 +426,7 @@ export default function PresetWorkspace({ characterName, draftStore, characterId
     </p>}
     <section className={psd ? "panel preset-import loaded" : "panel preset-import"}>
       <div className="panel-heading"><h2>PSD</h2></div>
-      <NativeFilePicker id="preset-psd-path" kind="psd" label="立ち絵PSD"
+      <NativeFilePicker id="preset-psd-path" kind="psd" acceptDrop label="立ち絵PSD"
         value={psdPath} disabled={busy || checkingRecovery}
         onChange={changePsdPath}
         onSelected={(path) => loadPsd(false, path)}

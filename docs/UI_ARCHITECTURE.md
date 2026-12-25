@@ -47,7 +47,7 @@ The project-level navigation above does **not** redefine the agreed character pr
 - **Local Mac UI only:** remote/Tailscale browser calls must not be able to invoke Finder dialogs or enumerate local paths. Security review must address the reverse-proxy threat model, CSRF, Host/Origin and how local-only invocation is enforced; an Origin header check alone is not proof of local presence.
 - Windows requires a separate Explorer-native adapter and separate validation. Never label Windows picker PASS based on Mac.
 - Browser `<input type=file>` / browser File System Access APIs do not expose the original absolute path to JavaScript. They are **not** substitutes for this direct-local-reference contract. Do not silently upload PSD/WAV as a file transfer.
-- Drag/drop from Finder is a desired UX but cannot be made equivalent to direct path selection in a plain browser without a trusted native bridge. Explore that separately after the native picker; do not pretend a browser File object provides an original path.
+- Drag/drop from Finder is a desired UX but cannot be made equivalent to direct path selection in a plain browser without a trusted native bridge. The local picker handles POST `/drop` with the same origin and header restrictions as `/pick`. It matches browser file names (NFC), byte sizes and modification times against the drag pasteboard file URLs. No file contents are uploaded. Reject ambiguous sets and retain browser order.
 - Manual absolute path input may remain under an **advanced** disclosure for headless/manual recovery, not as a required normal step.
 - Output folder is selected using a folder picker; do not create or overwrite unrelated destinations.
 
@@ -78,7 +78,7 @@ Tracking: Issue #20 (picker); Issue #23 (presets); Issue #35 / PR #37 (PC layout
 
 - A separately bound picker service on 127.0.0.1:8766 is **never registered with Tailscale Serve** (the Android forwarder only targets 127.0.0.1:8765). Local Mac browser origin must use HTTP on 127.0.0.1 or localhost and exactly the launcher-selected port (8765 by default, 8768 for isolated verification) and the picker request must have explicit Host/Origin, custom header and JSON preflight guards. The normal app has no native dialog routes.
 - `scripts/run_mac_web.py` is on-demand foreground supervisor and owns only its Web and picker children. `tachie-web` and `scripts/run_android_web.py` remain unchanged; Android browser never uses Finder dialogs.
-- Finder native selection is available for PSD, WAV and output folder; path textbox is disclosed only as an advanced fallback. Browser uploads and Finder drag/drop are deliberately not substituted for local source references.
+- Finder native selection is available for PSD, WAV and output folder; path textbox is disclosed only as an advanced fallback. Finder drop resolves original local references only.
 - The Mac Finder picker is implemented on main and uses the separate loopback-only 8766 sidecar. Mac user-visible picker flow and descendant PR #39 exact-head CI were verified. Windows Explorer support remains unimplemented; remote Android must not access the local picker. Security review, test results and Human acceptance refer to their recorded exact HEADs; do not treat these gates as interchangeable.
 
 

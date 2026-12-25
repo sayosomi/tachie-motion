@@ -396,5 +396,67 @@ class MacLauncherTests(unittest.TestCase):
         picker.kill.assert_not_called()
 
 
+class FinderDropTests(unittest.TestCase):
+    def setUp(self):
+        from tachie_motion.web.picker_app import app
+        self.client = TestClient(app, base_url="http://127.0.0.1:8766",
+                                 client=("127.0.0.1", 50000))
+        self.headers = {"Origin": "http://127.0.0.1:8765", "X-Tachie-Picker": "1"}
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+
+    def make(self, name):
+        path = self.folder / name
+        path.write_bytes(b"fixture")
+        info = path.stat()
+        return path, {"name": path.name, "size": info.st_size,
+                      "modified": info.st_mtime_ns // 1_000_000}
+
+    def test_metadata_must_match_every_path_and_preserve_drop_order(self):
+        one, a = self.make("e\u0301 voice.wav")
+        two, b = self.make("次.WAV")
+        a["name"] = "é voice.wav"
+        with patch("tachie_motion.web.finder_drop.drag_paths", return_value=[str(one), str(two)]):
+            result = self.client.post("/drop", headers=self.headers,
+                                      json={"kind": "wav", "files": [b, a]})
+            self.assertEqual(result.json()["paths"], [str(two), str(one)])
+            for files in ([a], [a, a], [a, dict(b, size=1)], [a, dict(b, modified=0)]):
+                result = self.client.post("/drop", headers=self.headers,
+                                          json={"kind": "wav", "files": files})
+                self.assertEqual(result.status_code, 400)
+                self.assertNotIn(str(self.folder), result.text)
+
+    def test_single_psd_and_local_picker_boundary(self):
+        path, file = self.make("表情.psd")
+        data = {"kind": "psd", "files": [file]}
+        with patch("tachie_motion.web.finder_drop.drag_paths", return_value=[str(path)]) as read:
+            for headers in ({"Origin": self.headers["Origin"]},
+                            dict(self.headers, Origin="https://example.org")):
+                self.assertEqual(self.client.post("/drop", headers=headers, json=data).status_code, 403)
+            for files in ([], [file] * 257):
+                self.assertEqual(self.client.post("/drop", headers=self.headers,
+                    json=dict(data, files=files)).status_code, 422)
+            self.assertEqual(self.client.post("/drop", headers=self.headers,
+                json=dict(data, files=[file, file])).status_code, 400)
+            read.assert_not_called()
+            self.assertEqual(self.client.post("/drop", headers=self.headers,
+                json=data).json()["path"], str(path))
+            self.assertEqual(self.client.post("/drop", headers=self.headers,
+                json=dict(data, kind="wav")).status_code, 400)
+
+    def test_same_name_size_and_timestamp_in_two_folders_is_ambiguous(self):
+        (self.folder / "other").mkdir()
+        first, item = self.make("same.wav")
+        second, _ = self.make("other/same.wav")
+        import os
+        stamp = first.stat().st_mtime_ns
+        os.utime(second, ns=(stamp, stamp))
+        with patch("tachie_motion.web.finder_drop.drag_paths", return_value=[str(first), str(second)]):
+            result = self.client.post("/drop", headers=self.headers,
+                json={"kind": "wav", "files": [item, item]})
+            self.assertEqual(result.status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()
