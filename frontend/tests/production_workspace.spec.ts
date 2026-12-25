@@ -130,15 +130,18 @@ test("production UI saves and restores two characters with shared ordered WAVs a
   await page.getByRole("textbox", { name: "個別秒数: " + ids[0] }).fill("2.25");
   await page.getByRole("textbox", { name: "個別秒数: " + ids[0] }).press("Tab");
   await page.getByRole("combobox", { name: "話者: " + ids[0] }).selectOption(charIds[0]);
+  await page.getByRole("group", { name: "演出を編集するキャラ" }).getByRole("button").first().click();
   await page.getByRole("button", { name: "1 音声 e\u0301.wav" }).click();
   await page.getByRole("combobox", { name: "口パク: " + charIds[0] }).selectOption("open");
   await page.getByRole("combobox", { name: "話者: " + ids[0] }).selectOption(charIds[1]);
   await expect(page.getByRole("combobox", { name: "口パク: " + charIds[0] })).toBeDisabled();
   await page.getByRole("combobox", { name: "話者: " + ids[0] }).selectOption(charIds[0]);
   await expect(page.getByRole("combobox", { name: "口パク: " + charIds[0] })).toHaveValue("open");
-  await expect(page.getByRole("combobox", { name: "口パク: " + charIds[1] })).toBeDisabled();
   await page.locator("[data-production-wav-id]").first().getByRole("combobox", { name: "初期プリセット: " + charIds[1] }).selectOption("b-happy");
-  await page.getByRole("button", { name: "＋ 変更点" }).first().click();
+  await expect(page.locator("[data-production-character-id]")).toHaveCount(1);
+  await expect(page.getByRole("combobox", { name: "口パク: " + charIds[1] })).toBeDisabled();
+  await page.getByRole("group", { name: "演出を編集するキャラ" }).getByRole("button").first().click();
+  await page.getByRole("button", { name: "＋ 変更点" }).click();
   await page.getByRole("combobox", { name: "変更先: " + charIds[0] + ":24000" })
     .selectOption("a-happy");
   await page.getByRole("combobox", { name: "待機プリセット: " + charIds[0] })

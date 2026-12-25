@@ -145,3 +145,7 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 
 .production-workspace :is(.cast,.hint,h2,h3,[role=alert]) { overflow-wrap:anywhere; min-width:0 }
 .preset-card-image .thumbnail-fallback { color:var(--text) }
+.cast-tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px }
+.cast-tabs button { white-space:normal; overflow-wrap:anywhere; font-size:13px }
+.cast-tabs [aria-pressed=true] { background:var(--iris); color:var(--base) }
+.matrix [data-focused=true] select { border-color:var(--iris); box-shadow:0 0 0 1px var(--iris) }
