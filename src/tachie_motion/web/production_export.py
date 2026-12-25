@@ -5,16 +5,15 @@ import re
 import tempfile
 from uuid import uuid4
 
-from tachie_motion.psd.crop import scale_crop, write_fixed_crop_png
-from tachie_motion.psd.tree import walk_layers
 from tachie_motion.timeline.otio_json import write_otio
 from tachie_motion.timeline.production import production_timeline
 from tachie_motion.timeline.still_timing import wait_frames
-from .aiueo_renderer import validate_psdtool_state
+from .production_history import ProductionHistory
+from .production_wait import render_wait
 from .atomic_rename import rename_noreplace
 from .preview_frame import file_identity
 from .preset_preview import psd_snapshot_token
-from .preset_utterance import export_preset_utterance, validated_snapshot
+from .preset_utterance import export_preset_utterance
 from .service import describe_wav, describe_wav_lab, local_file
 from .solo_output import validate_media_basename
 
@@ -58,7 +57,7 @@ def _pose(preset, mode, collection, fps):
                 blink_timing=timing)
 
 
-def _movie(row, animation, speaker, collection, presets, source, fps, divisor, path, labs):
+def _movie(row, animation, speaker, collection, presets, source, fps, divisor, name, labs, history, actor):
     wav = row["wavPath"]
     identity = row["wav"]["source_identity"]
     mode = animation["lipModeOverride"] if speaker else "none"
@@ -78,16 +77,24 @@ def _movie(row, animation, speaker, collection, presets, source, fps, divisor, p
     changes = [dict(sample=p["sample"], preset_id=p["presetId"],
                     **_pose(presets[p["presetId"]], mode, collection, fps))
                for p in animation["presetChanges"]]
-    result = export_preset_utterance(
+    payload = dict(
         psd_path=local_file(source["path"], ".psd"), fingerprint=source["fingerprint"],
-        wav=local_file(wav, ".wav"), source_identity=identity, fps=fps, mov=path,
+        wav=local_file(wav, ".wav"), source_identity=identity, fps=fps,
         otio=None, include_audio=speaker, scale_divisor=divisor, timeline_changes=changes,
         mouth_groups=groups.get("mouth"), eye_groups=groups.get("eyes"),
         lab_source_identity=lab_id, **initial)
-    samples, rate = row["wav"]["samples"], row["wav"]["sample_rate"]
-    if (result.get("warning") or result["sample_count"] != samples or
-            result["sample_rate"] != rate or result["frames"] != (samples * fps + rate - 1) // rate):
-        raise ValueError(result.get("warning") or "WAVと映像の長さが一致しません")
+    recipe = dict(kind="speech", actor=actor, row=row["id"], settings=payload,
+                  psd=history.source(payload["psd_path"]), wav=history.source(payload["wav"]),
+                  lab=history.source(payload["wav"].with_suffix(".lab")) if lab_id else None)
+
+    def render(path):
+        result = export_preset_utterance(mov=path, **payload)
+        samples, rate = row["wav"]["samples"], row["wav"]["sample_rate"]
+        if (result.get("warning") or result["sample_count"] != samples or
+                result["sample_rate"] != rate or result["frames"] != (samples * fps + rate - 1) // rate):
+            raise ValueError(result.get("warning") or "WAVと映像の長さが一致しません")
+
+    return history.materialize(name, recipe, render)
 
 
 def _check_sources(rows, cast, labs):
@@ -120,7 +127,7 @@ def _validate_references(character, rows, opening, presets):
             raise ValueError("出演キャラにない表情が指定されています")
 
 
-def _render(project, stage, destination, title):
+def _render(project, stage, destination, title, character_id, reuse):
     fps = project["fps"]
     if type(fps) is not int or fps not in (24, 30, 60):
         raise ValueError("FPSが不正です")
@@ -129,6 +136,11 @@ def _render(project, stage, destination, title):
     if not 1 <= len(cast) <= 16 or not 1 <= len(rows) <= 2000:
         raise ValueError("出演キャラとWAVを登録してください")
     actors, by_id = _index(cast), _index(rows)
+    if character_id is not None:
+        if character_id not in actors:
+            raise ValueError("出演キャラを選択してください")
+        cast = [actors[character_id]]
+    history = ProductionHistory(stage, destination, title, reuse)
     default = project["waitSeconds"]
     waits = {}
     opening = project["openingWait"]
@@ -154,40 +166,45 @@ def _render(project, stage, destination, title):
         default_id = collection["defaultId"]
         if default_id not in presets:
             raise ValueError("既定の表情がありません")
-        stills = {}
-        for key, (_, images) in waits.items():
+        groups = collection.get("motionGroups", {})
+        psd = local_file(source["path"], ".psd")
+        for j, (key, (frames, clips)) in enumerate(waits.items(), 1):
             override = (character["openingWaitPresetId"] if key is None
                         else overrides.get(key, {}).get("presetId"))
             preset_id = default_id if override is None else override
-            if preset_id not in stills:
-                psd, base = validated_snapshot(local_file(source["path"], ".psd"),
-                                               source["fingerprint"], presets[preset_id]["base"])
-                validate_psdtool_state(tuple(walk_layers(psd)), base, "待機")
-                image = stage / f"wait_{n:02}_{len(stills)+1:03}.png"
-                write_fixed_crop_png(psd, image)
-                scale_crop(image, divisor)
-                stills[preset_id] = image
-            images.append(stills[preset_id])
+            pose = _pose(presets[preset_id], "none", collection, fps)
+            pose["mouth"] = pose["aiueo_mouth"] = None
+            recipe = dict(kind="wait", actor=character["id"], preset=preset_id,
+                          psd=history.source(psd), source=psd, pose=pose, frames=frames,
+                          groups=groups if pose["blink_enabled"] else {}, fps=fps, divisor=divisor)
+            clips.append(history.materialize(
+                f"wait_{n:02}_{j:04}.mov", recipe,
+                lambda path: render_wait(path, psd, source["fingerprint"], pose, groups,
+                                         frames, fps, divisor)))
         for i, row in enumerate(rows, 1):
             stem = re.sub(r'[/\\:*?"<>|\x00-\x1f]', "_", Path(row["wavPath"]).stem)
             stem = stem[:24].rstrip(" .") or "WAV"
             name = validate_media_basename(f"{i:04}_{n:02}_{character['name'][:18]}_{stem}")
-            movie = stage / (name + ".mov")
             try:
-                _movie(row, animations[row["id"]], row["speakerId"] == character["id"],
-                       collection, presets, source, fps, divisor, movie, labs)
+                movie = _movie(row, animations[row["id"]], row["speakerId"] == character["id"],
+                       collection, presets, source, fps, divisor, name + ".mov", labs,
+                       history, character["id"])
             except (ValueError, KeyError, RuntimeError) as exc:
                 raise ValueError(f"{character['name']}・{i}件目のWAV　{exc}") from exc
             movies[character["id"], row["id"]] = movie
-    doc = production_timeline(title, fps, cast, rows, movies, waits, destination)
+    doc = production_timeline(title, fps, cast, rows, movies, waits, destination, stage,
+                              include_unassigned=character_id is None)
+    history.attach(doc)
     write_otio(doc, stage / (title + ".otio"))
     if original != _check_sources(rows, cast, labs):
         raise ValueError("書き出し中にPSDが差し替えられました")
+    history.verify()
     return {"otio": str(destination / (title + ".otio")), "movies": len(movies),
-            "stills": len(set(p for _, images in waits.values() for p in images))}
+            "waits": len(history.records) - len(movies), "reused": history.reused,
+            "rendered": len(history.records) - history.reused}
 
 
-def export_production(project: dict, output_dir: str) -> dict:
+def export_production(project: dict, output_dir: str, character_id=None, reuse=True) -> dict:
     if project["version"] != 5 or project["format"] != "tachie-motion-project":
         raise ValueError("制作v5のプロジェクトが必要です")
     folder = Path(output_dir)
@@ -198,6 +215,6 @@ def export_production(project: dict, output_dir: str) -> dict:
     destination = folder / (title + "_" + uuid4().hex[:10])
     with tempfile.TemporaryDirectory(dir=folder, prefix=".tachie-v5-") as temp:
         stage = Path(temp)
-        result = _render(project, stage, destination, title)
+        result = _render(project, stage, destination, title, character_id, reuse)
         rename_noreplace(stage, destination)
         return result

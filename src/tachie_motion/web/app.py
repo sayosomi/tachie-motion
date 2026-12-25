@@ -758,6 +758,8 @@ async def export(payload: ExportRequest):
 
 class ProductionExportRequest(BaseModel):
     project: dict
+    character_id: str | None = None
+    reuse: bool = True
     output_dir: str
 
 
@@ -767,7 +769,8 @@ async def production_export(payload: ProductionExportRequest):
     try:
         async with app.state.export_lock:
             app.state.batch.require_idle()
-            return await asyncio.to_thread(export_production, payload.project, payload.output_dir)
+            return await asyncio.to_thread(export_production, payload.project, payload.output_dir,
+                                           payload.character_id, payload.reuse)
     except (ValueError, OSError, RuntimeError, KeyError, TypeError, AttributeError, IndexError) as exc:
         raise bad_request(exc) from exc
 

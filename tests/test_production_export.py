@@ -31,17 +31,30 @@ def fixture(folder):
         image = Image.new("RGBA", psd.size)
         draw = ImageDraw.Draw(image)
         draw.ellipse((x-105, 75, x+105, 285), fill=color)
-        for dx in (-36, 36):
-            draw.ellipse((x+dx-9, 144, x+dx+9, 170), fill="#191724")
         draw.arc((x-38, 178, x+38, 225), 0, 180, fill="#191724", width=8)
         psd.create_pixel_layer(image, name="顔")
+        group = psd.create_group(name="eyes")
+        for shut in (False, True):
+            layer = Image.new("RGBA", psd.size)
+            pen = ImageDraw.Draw(layer)
+            for dx in (-36, 36):
+                if shut:
+                    pen.line((x+dx-16, 160, x+dx+16, 160), fill="#191724", width=6)
+                else:
+                    pen.ellipse((x+dx-9, 144, x+dx+9, 170), fill="#191724")
+            group.create_pixel_layer(layer, name="shut" if shut else "open").visible = not shut
         psd.save(path)
         info = describe_psd(str(path))
-        preset = dict(id=actor+"-normal", name="通常", blinkEnabled=False,
-                      base=[dict(path="0", visible=True)])
+        paths = {l["name"]: l["path"] for l in info["layers"]}
+        preset = dict(id=actor+"-normal", name="通常", blinkEnabled=True,
+                      eyes=dict(opened=[], closed=[dict(path=paths["shut"], visible=True)]),
+                      base=[dict(path=l["path"], visible=l["visible"]) for l in info["layers"]])
         profile = dict(format="tachie-motion-character-profile", version=2,
-                       source=dict(path=str(path), fingerprint=info["fingerprint"], layerPaths=["0"]),
-                       collection=dict(defaultId=preset["id"], items=[preset]))
+                       source=dict(path=str(path), fingerprint=info["fingerprint"], layerPaths=list(paths.values())),
+                       collection=dict(defaultId=preset["id"], items=[preset],
+                                       motionGroups=dict(mouth=[], eyes=[paths["eyes"]]),
+                                       blinkTiming=dict(intervalMs=2000, closedMs=100,
+                                                        jitterMs=0, phaseMs=200, seed=1)))
         cast.append(dict(id=actor, name=actor, profile=profile, openingWaitPresetId=None,
                          waitOverrides=[], animations=[dict(wavId=r["id"], presetId=preset["id"],
                          presetChanges=[], lipModeOverride="none") for r in rows]))
@@ -52,6 +65,15 @@ def fixture(folder):
 
 
 class ProductionTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        key = patch("tachie_motion.web.selective_attestation._key_path",
+                    return_value=Path(tmp.name) / "history.key")
+        key.start()
+        self.addCleanup(key.stop)
+
     def test_foreign_preset_never_published(self):
         with tempfile.TemporaryDirectory() as root:
             project = fixture(Path(root))
@@ -62,23 +84,30 @@ class ProductionTests(unittest.TestCase):
             self.assertEqual(set(Path(root).iterdir()), before)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg")
-    def test_separate_tracks_single_pcm_and_stills(self):
+    def test_separate_tracks_single_pcm_and_waits(self):
         with tempfile.TemporaryDirectory() as root:
             project = fixture(Path(root))
             result = export_production(project, root)
-            self.assertEqual((result["movies"], result["stills"]), (6, 2))
+            self.assertEqual((result["movies"], result["waits"]), (6, 4))
             tracks = json.loads(Path(result["otio"]).read_text())["tracks"]["children"]
-            self.assertEqual([t["kind"] for t in tracks], ["Video", "Video", "Audio"])
+            self.assertEqual([t["kind"] for t in tracks], ["Video", "Video", "Audio", "Audio", "Audio"])
             def media(clip):
                 return Path(clip["media_references"]["DEFAULT_MEDIA"]["target_url"])
             for n, track in enumerate(tracks[:2]):
                 clips = track["children"]
                 self.assertEqual(len(clips), 6)
-                self.assertEqual(media(clips[0]), media(clips[2]))
+                self.assertEqual(media(clips[0]), media(clips[5]))
                 self.assertEqual(clips[2]["source_range"]["duration"]["value"], 8)
-                with Image.open(media(clips[0])) as image:
-                    self.assertEqual(image.mode, "RGBA")
-                    self.assertEqual(image.size, (320, 180))
+                wait = media(clips[0])
+                streams = json.loads(subprocess.check_output([
+                    "ffprobe", "-v", "error", "-show_streams", "-of", "json", str(wait)]))["streams"]
+                self.assertEqual([s["codec_type"] for s in streams], ["video"])
+                decoded = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(wait),
+                                                   "-pix_fmt", "rgba", "-f", "rawvideo", "-"])
+                size = 320 * 180 * 4
+                self.assertEqual(len(decoded), size * 15)
+                self.assertNotEqual(decoded[:size], decoded[6*size:7*size])
+                self.assertEqual(decoded[:size], decoded[10*size:11*size])
                 for i, index in enumerate((1, 3, 4)):
                     duration = clips[index]["source_range"]["duration"]
                     self.assertEqual((duration["value"], duration["rate"]), (48000 + i, 48000))
@@ -90,11 +119,24 @@ class ProductionTests(unittest.TestCase):
                     self.assertEqual(streams[0]["width"], 320)
                     self.assertEqual(streams[0]["codec_name"], "prores")
                     if n == i:
-                        self.assertEqual(media(tracks[2]["children"][index]), path)
+                        self.assertEqual(media(tracks[2+i]["children"][index]), path)
                         self.assertTrue(streams[1]["codec_name"].startswith("pcm_"))
-            self.assertEqual(media(tracks[2]["children"][4]), Path(root) / "voice 2.wav")
-            self.assertEqual([c["OTIO_SCHEMA"] for c in tracks[2]["children"]],
-                             ["Gap.1", "Clip.2", "Gap.1", "Clip.2", "Clip.2", "Gap.1"])
+            self.assertEqual(media(tracks[4]["children"][4]), Path(root) / "voice 2.wav")
+            self.assertEqual([t["name"] for t in tracks[2:]], ["rose", "foam", "キャラなし"])
+            for track, index in zip(tracks[2:], [1, 3, 4]):
+                self.assertEqual([i for i,c in enumerate(track["children"]) if c["OTIO_SCHEMA"] == "Clip.2"], [index])
+            original = {p: p.stat().st_mtime_ns for p in Path(root).glob("*/*.mov")}
+            project["wavs"].reverse()
+            reordered = export_production(project, root)
+            self.assertEqual((reordered["rendered"], reordered["reused"]), (0, 10))
+            self.assertEqual(list(Path(reordered["otio"]).parent.iterdir()), [Path(reordered["otio"])])
+            self.assertEqual(original, {p: p.stat().st_mtime_ns for p in original})
+            solo = export_production(project, root, "foam")
+            self.assertEqual(solo["rendered"], 0)
+            solo_tracks = json.loads(Path(solo["otio"]).read_text())["tracks"]["children"]
+            self.assertEqual([t["name"] for t in solo_tracks], ["foam", "foam"])
+            project["wavs"][0]["speakerId"] = "rose"
+            self.assertEqual(export_production(project, root)["rendered"], 1)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg")
     def test_auto_mouth_changes_and_lab(self):
@@ -114,7 +156,7 @@ class ProductionTests(unittest.TestCase):
             profile["source"] = dict(path=str(psd), fingerprint=info["fingerprint"],
                                      layerPaths=[l["path"] for l in base])
             preset = profile["collection"]["items"][0]
-            preset.update(base=base, openMouth=dict(closed=shapes["i"], opened=shapes["a"]),
+            preset.update(blinkEnabled=False, eyes=None, base=base, openMouth=dict(closed=shapes["i"], opened=shapes["a"]),
                           aiueoMouth=shapes)
             profile["collection"].update(motionGroups={"mouth": ["0"]},
                                          items=[preset, dict(preset, id="still", mouthMotionEnabled=False)])
@@ -154,9 +196,43 @@ class ProductionTests(unittest.TestCase):
                 shutil.copy2(path, copy)
                 os.replace(copy, path)
             def mock_movie(*args):
-                args[-2].touch()
+                path = args[-2].stage / args[-4]
+                path.touch()
+                return path
             with patch("tachie_motion.web.production_export.write_otio", replace_source), \
                  patch("tachie_motion.web.production_export._movie", mock_movie):
                 with self.assertRaisesRegex(ValueError, "差し替え"):
                     export_production(project, root)
             self.assertFalse(list(Path(root).glob("TachieCheck*")))
+
+    def test_signed_reuse_tampering_and_independent_exports(self):
+        from unittest.mock import patch
+        def fake_render(**options):
+            options["mov"].write_bytes(b"test media")
+            timing = describe_wav(str(options["wav"]))
+            count = timing["samples"]
+            return dict(sample_count=count, sample_rate=48000,
+                        frames=(count * options["fps"] + 47999) // 48000)
+        def fake_wait(path, *args):
+            path.write_bytes(b"test hold")
+        with tempfile.TemporaryDirectory() as root, \
+             patch("tachie_motion.web.production_export.export_preset_utterance", fake_render), \
+             patch("tachie_motion.web.production_export.render_wait", fake_wait):
+            project = fixture(Path(root))
+            first = export_production(project, root, "rose")
+            second = export_production(project, root, "foam")
+            self.assertEqual((first["rendered"], second["rendered"]), (5, 5))
+            otio = Path(first["otio"])
+            initial = otio.read_bytes()
+            otio.write_bytes(initial + b" invalid")
+            self.assertEqual(export_production(project, root)["rendered"], 5)
+            self.assertEqual(export_production(project, root)["rendered"], 0)
+            damaged = next(Path(second["otio"]).parent.glob("0001*.mov"))
+            damaged.write_bytes(b"changed")
+            self.assertEqual(export_production(project, root)["rendered"], 1)
+            self.assertEqual(damaged.read_bytes(), b"changed")
+            project["wavs"][0]["waitSecondsOverride"] = "1.25"
+            self.assertEqual(export_production(project, root)["rendered"], 2)
+            project["characters"][0]["profile"]["collection"]["blinkTiming"]["phaseMs"] = 350
+            self.assertEqual(export_production(project, root)["rendered"], 5)
+            self.assertEqual(export_production(project, root, reuse=False)["rendered"], 10)

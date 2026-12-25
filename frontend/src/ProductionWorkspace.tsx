@@ -213,7 +213,7 @@ export default function ProductionWorkspace({
         setStatus("");
       }} />
 
-    <ProductionExport project={project} disabled={busy} begin={begin} finish={() => lock(false)} />
+    <ProductionExport key={projectEpoch.current} project={project} disabled={busy} begin={begin} finish={() => lock(false)} />
     </div>
     <details className="shared">
       <summary>制作設定　<small>{project.naming.projectName}　·　{project.fps} fps　·　間隔 {project.waitSeconds} 秒</small></summary>

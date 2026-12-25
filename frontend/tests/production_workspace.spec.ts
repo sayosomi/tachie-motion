@@ -455,13 +455,18 @@ test("production exports current WAV order to a separately selected directory", 
   let submitted;
   await page.route("**/api/production/export", route => {
     submitted = route.request().postDataJSON();
-    return route.fulfill({ json: { otio: "/tmp/new/project.otio", movies: 1, stills: 1 } });
+    return route.fulfill({ json: { otio: "/tmp/new/project.otio", movies: 1, waits: 1, rendered: 0, reused: 2 } });
   });
   await page.locator(".production-export > summary").click();
   await page.locator("#production-output-advanced summary").click();
   await page.locator("#production-output").fill("/tmp");
   await page.getByRole("button", { name: "全員分を書き出す" }).click();
   await expect(page.locator(".production-export [role=status]")).toContainText("/tmp/new/project.otio");
-  expect(submitted).toEqual({ project: before, output_dir: "/tmp" });
+  expect(submitted).toEqual({ project: before, output_dir: "/tmp", character_id: null, reuse: true });
+  await expect(page.locator(".production-export [role=status]")).toContainText("OTIOのみ更新");
+  await page.getByLabel("書き出すキャラ").selectOption("a");
+  await page.getByLabel("変更分だけ生成").uncheck();
+  await page.getByRole("button", { name: "あんこを書き出す" }).click();
+  await expect.poll(() => submitted).toEqual({ project: before, output_dir: "/tmp", character_id: "a", reuse: false });
   expect(await save(page)).toEqual(before);
 });
