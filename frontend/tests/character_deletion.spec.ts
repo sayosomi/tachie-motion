@@ -9,7 +9,6 @@ test("confirmed group removal preserves other drafts and clears only the removed
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
   const legacy = await page.evaluate(k => localStorage.getItem(k), legacyKey);
   await createGroup(page, "A");
-  await loadPsd(page, aPath);
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
   const first = await catalog(page);
   await createGroup(page, "B");
@@ -41,8 +40,12 @@ test("confirmed group removal preserves other drafts and clears only the removed
   page.once("dialog", dialog => dialog.accept());
   await remove.click();
   await expect(remove).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^従来の/ })).toHaveCount(0);
+  await expect(page.locator("[data-preset-id]")).toHaveCount(0);
   expect(await catalog(page)).toMatchObject({ groups: [], selectedId: null });
   expect(await page.evaluate(k => localStorage.getItem(k), legacyKey)).toBe(legacy);
+  await createGroup(page, "C");
+  expect((await catalog(page)).groups[0].draft).toBeNull();
 });
 
 test("failed deletion leaves the selected group and its draft intact", async ({ page }) => {

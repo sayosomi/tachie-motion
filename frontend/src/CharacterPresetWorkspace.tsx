@@ -2,7 +2,7 @@ import { presetUrl } from "./presetNavigation";
 import { type Ref, useImperativeHandle, useEffect, useRef, useState } from "react";
 import PresetWorkspace from "./PresetWorkspace";
 import type { UtteranceItem } from "./utteranceItems";
-import type { PresetDraftStore } from "./presetDraftStorage";
+import type { PresetDraft, PresetDraftStore } from "./presetDraftStorage";
 import {
   CHARACTER_DRAFT_CATALOG_KEY, addCharacterDraftGroup, commitCharacterDraftCatalog,
   readCharacterDraftCatalog, removeCharacterDraftGroup, renameCharacterDraftGroup, selectCharacterDraftGroup,
@@ -26,6 +26,7 @@ function message(error: unknown): string {
 /** Each character owns its preset recovery snapshot. The existing legacy
  * single-character editor and export path retain their original storage. */
 export default function CharacterPresetWorkspace(props: Props) {
+  const initialDraft = useRef<PresetDraft | null>(null);
   const snapshotRef = useRef<CatalogSnapshot | null>(null);
   const ownsLock = useRef(false);
   const generation = useRef(0);
@@ -179,7 +180,8 @@ export default function CharacterPresetWorkspace(props: Props) {
     const ok = change((catalog) => {
       if (form === "rename" && scope) return renameCharacterDraftGroup(catalog, scope, name);
       if (form !== "add") throw new Error("キャラ追加操作が不正です");
-      return addCharacterDraftGroup(catalog, crypto.randomUUID(), name);
+      return addCharacterDraftGroup(catalog, crypto.randomUUID(), name,
+        catalog.groups.length === 0 ? initialDraft.current : null);
     });
     if (ok) { setName(""); setForm(null); }
   }
@@ -204,6 +206,8 @@ export default function CharacterPresetWorkspace(props: Props) {
           onClick={() => switchGroup(group.id)}>{group.name}</button>)}
       </div>}
       {form && <form className="input-row" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+        {form === "add" && snapshot?.raw === null &&
+          <span className="hint">すでにPSDを開いている場合は、編集中のプリセットもこのキャラに登録します。</span>}
         <label>キャラ名
           <input aria-label="キャラ管理の名前" value={name}
             onChange={(event) => setName(event.target.value)} required />
@@ -216,8 +220,9 @@ export default function CharacterPresetWorkspace(props: Props) {
       {access === "ready" && !scope && !form &&
         <p className="hint">「＋ キャラ追加」で名前を登録してから、キャラごとにPSDを読み込めます。</p>}
     </section>
-    {(scope || snapshot?.raw === null || access === "unavailable") &&
+    {access === "ready" && (scope || snapshot?.raw === null) &&
       <PresetWorkspace key={scope ? "character:" + scope : "initial"}
+      initialDraft={scope ? undefined : initialDraft}
       utterances={scope ? noUtterances : props.utterances}
       isWavRegistrationPending={scope ? noPendingWavs : props.isWavRegistrationPending}
       characterId={scope ?? null} draftStore={draftStore} />}
