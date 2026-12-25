@@ -1,3 +1,4 @@
+import { libraryOf } from "./libraryFixtures";
 import { expect, test } from "@playwright/test";
 import { createPreset } from "../src/presetModel";
 import { serializeCharacterProfile } from "../src/characterProfile";
@@ -42,8 +43,9 @@ for (const source of ["PSD", "JSON"]) {
       const { layers, fingerprint } = response(aPath);
       const preset = createPreset("A", layers);
       const json = serializeCharacterProfile(aPath, fingerprint, layers, { items: [preset], defaultId: preset.id });
+      await expect(page.locator("#character-profile-file")).toBeEnabled();
       await page.locator("#character-profile-file").setInputFiles({
-        name: "a.json", mimeType: "application/json", buffer: Buffer.from(json),
+        name: "a.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(libraryOf(JSON.parse(json)))),
       });
     }
     const request = await pending;

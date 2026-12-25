@@ -218,19 +218,19 @@ test("clearing eyes with stored opened pose roundtrips draft, character v2 and p
   // The ?preset=<id> route restores the detail page, not the preset list.
   await page.getByRole("button", { name: "← 一覧へ" }).click();
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
-  await page.getByRole("button", { name: "JSONを保存", exact: true }).click();
+  await page.getByRole("button", { name: "全キャラを保存", exact: true }).click();
   await expect(page.locator(".profile-status")).toContainText("JSONを保存しました");
   const profile = await page.evaluate(() => JSON.parse(
     (window as Window & { __projectProbe: Probe }).__projectProbe.saved.at(-1)!));
-  expect(profile.version).toBe(2);
-  expect(profile.collection.items[0].eyes).toBeUndefined();
+  expect(profile.characters[0].profile.version).toBe(2);
+  expect(profile.characters[0].profile.collection.items[0].eyes).toBeUndefined();
   const confirmation = page.waitForEvent("dialog").then(dialog => dialog.accept());
   await page.locator("#character-profile-file").setInputFiles({
     name: "character.json", mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(profile)),
   });
   await confirmation;
-  await expect(page.locator(".profile-status")).toContainText("JSONを読み込みました");
+  await expect(page.locator(".profile-status")).toContainText("全キャラ設定を読み込みました");
 
   await page.getByRole("button", { name: "セリフ", exact: true }).click();
   await addWav(page, wavPath);

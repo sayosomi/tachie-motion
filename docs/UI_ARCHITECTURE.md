@@ -27,11 +27,11 @@ The project-level navigation above does **not** redefine the agreed character pr
 
 ## Canonical data model and state boundaries
 
-- **CharacterProfile** (Issue #44 initial versioned JSON): one original PSD path plus lightweight fingerprint/index-path snapshot matching, stable preset IDs, ordered presets, default ID, each preset's complete base ON/OFF and optional multi-layer mouth/eye states, character blink flags. Source-relinking and project snapshots remain future work.
-- **Project**: the current single-character format is v3 on main; Issue #49 / Draft PR #50 implements v4 with per-WAV PCM-position preset changes and rejects older project formats. A later multi-character project will add reusable character snapshots, WAV-linked listener reactions and combined tracks. Idle items use one fixed preset with optional blinking, not edit points. Blink timing varies per render when jitter is enabled; the legacy seed field is not a user-facing reproducibility setting.
+- **Character library** (D37): one portable JSON file contains all registered characters, their stable IDs, names, order, selected ID and optional CharacterProfile v2 data. Check all referenced PSDs before replacing the browser catalog in one write. Single-profile file controls are retired.
+- **Project**: production v5 takes independent character snapshots directly from the browser catalog. The older speech editor retains its v4 project file.
 - **Rendering input** must be a validated project/item **snapshot**, not a mutable React component or the currently visible PSD layer state. UI is an editor of these models; the backend is responsible for authoritative validation/encoding.
 - Missing/changed assets must prompt the user to reselect a source; never silently associate another file or overwrite it.
-- `localStorage` remains a best-effort recovery copy of the current editing draft until real profile/project save exists. No claim that it provides cross-browser persistence.
+- `localStorage` remains a best-effort recovery copy of the current editing draft alongside portable JSON files. No claim that it provides cross-browser persistence.
 
 ## Native file selection contract (Issue #20)
 

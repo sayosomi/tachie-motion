@@ -2,7 +2,7 @@ import { parsePresetDraft, type PresetDraft } from "./presetDraftStorage";
 
 /** Separate from portable character JSON, production v5, and legacy v2 recovery. */
 export const CHARACTER_DRAFT_CATALOG_KEY = "tachie-motion.character-drafts.v1";
-const MAX_GROUPS = 16;
+export const MAX_GROUPS = 16;
 const MAX_CATALOG_CHARS = 8_000_000;
 
 export type CharacterDraftGroup = {

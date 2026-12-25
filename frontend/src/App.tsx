@@ -48,7 +48,7 @@ export default function App() {
         onProjectBusyChange={setProjectBusy} />
     </div>}
     {productionVisited && <div hidden={screen !== "production"}>
-      <ProductionWorkspace onProjectBusyChange={setProjectBusy} />
+      <ProductionWorkspace active={screen === "production"} onProjectBusyChange={setProjectBusy} />
     </div>}
   </>;
 }

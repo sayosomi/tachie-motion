@@ -465,17 +465,17 @@ test("character profile round-trip keeps the crop and rejects malformed imported
   await start(page);
   await page.getByRole("button", { name: "詳細を編集" }).click();
   await editAndSave(page);
-  await page.getByRole("button", { name: "JSONを保存" }).click();
+  await page.getByRole("button", { name: "全キャラを保存" }).click();
   await expect(page.locator(".character-profile-actions [role=status]"))
     .toContainText("JSONを保存しました");
   const json = await page.evaluate(() =>
     (window as Window & { __savedProfile?: string }).__savedProfile!);
   const saved = JSON.parse(json);
-  expect(saved.collection.items[0].thumbnail.zoom).toBe(2);
+  expect(saved.characters[0].profile.collection.items[0].thumbnail.zoom).toBe(2);
   expect(JSON.stringify(saved)).not.toContain("data:image/png");
   const before = await savedDraft(page);
   const corrupt = structuredClone(saved);
-  corrupt.collection.items[0].thumbnail.zoom = 9;
+  corrupt.characters[0].profile.collection.items[0].thumbnail.zoom = 9;
   await page.locator("#character-profile-file").setInputFiles({
     name: "invalid.json", mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(corrupt)),
@@ -488,7 +488,7 @@ test("character profile round-trip keeps the crop and rejects malformed imported
     buffer: Buffer.from(json),
   });
   await expect(page.locator(".character-profile-actions [role=status]"))
-    .toContainText("キャラクター設定JSONを読み込みました");
-  expect((await savedDraft(page)).collection.items[0].thumbnail)
-    .toEqual(saved.collection.items[0].thumbnail);
+    .toContainText("全キャラ設定を読み込みました");
+  const restored = await page.evaluate(() => JSON.parse(localStorage.getItem("tachie-motion.character-drafts.v1")!).groups[0].draft);
+  expect(restored.collection.items[0].thumbnail).toEqual(saved.characters[0].profile.collection.items[0].thumbnail);
 });

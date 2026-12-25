@@ -1,3 +1,4 @@
+import { libraryOf } from "./libraryFixtures";
 import { expect, test } from "@playwright/test";
 import { assignOpenPair, openMotion } from "./motion_helpers";
 
@@ -66,22 +67,26 @@ async function openPsd(page: import("@playwright/test").Page) {
 }
 
 async function exportJson(page: import("@playwright/test").Page) {
-  await page.getByRole("button", { name: "JSONを保存" }).click();
+  await page.getByRole("button", { name: "全キャラを保存" }).click();
   await expect(page.locator(".character-profile-actions [role=status]")).toContainText("JSONを保存しました：user-chosen.json");
   const saved = await page.evaluate(() =>
     (window as Window & { __profileSaveProbe: SaveProbe }).__profileSaveProbe);
   expect(saved.options.at(-1)).toMatchObject({
-    id: "tachie-character-profile",
-    suggestedName: "tachie-character.json",
+    id: "tachie-character-library",
+    suggestedName: "tachie-characters.json",
     types: [{ accept: { "application/json": [".json"] } }],
   });
-  return JSON.parse(saved.written.at(-1)!) as Record<string, any>;
+  const library = JSON.parse(saved.written.at(-1)!);
+  expect(library.format).toBe("tachie-motion-character-library");
+  expect(library.characters).toHaveLength(1);
+  return library.characters[0].profile as Record<string, any>;
 }
 
 async function importJson(page: import("@playwright/test").Page, data: unknown) {
+  await expect(page.locator("#character-profile-file")).toBeEnabled();
   await page.locator("#character-profile-file").setInputFiles({
     name: "profile.json", mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(data)),
+    buffer: Buffer.from(JSON.stringify(libraryOf(data))),
   });
 }
 
@@ -106,13 +111,13 @@ test("Save dialog cancellation does not write or announce success", async ({ pag
   await page.evaluate(() => {
     (window as Window & { __profileSaveProbe: SaveProbe }).__profileSaveProbe.mode = "cancel";
   });
-  await page.getByRole("button", { name: "JSONを保存" }).click();
+  await page.getByRole("button", { name: "全キャラを保存" }).click();
   await expect(page.getByRole("status")).toContainText("保存をキャンセルしました");
   const probe = await page.evaluate(() =>
     (window as Window & { __profileSaveProbe: SaveProbe }).__profileSaveProbe);
   expect(probe.options).toHaveLength(1);
   expect(probe.written).toHaveLength(0);
-  await expect(page.getByRole("button", { name: "JSONを保存" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "全キャラを保存" })).toBeEnabled();
 });
 
 test("Save write error aborts writer and reports failure", async ({ page }) => {
@@ -121,7 +126,7 @@ test("Save write error aborts writer and reports failure", async ({ page }) => {
   await page.evaluate(() => {
     (window as Window & { __profileSaveProbe: SaveProbe }).__profileSaveProbe.mode = "write-error";
   });
-  await page.getByRole("button", { name: "JSONを保存" }).click();
+  await page.getByRole("button", { name: "全キャラを保存" }).click();
   await expect(page.getByRole("alert")).toContainText("JSONを保存できませんでした");
   const probe = await page.evaluate(() =>
     (window as Window & { __profileSaveProbe: SaveProbe }).__profileSaveProbe);
@@ -137,7 +142,7 @@ test("unsupported browser does not create fallback downloads", async ({ page }) 
   });
   const downloads: string[] = [];
   page.on("download", (download) => downloads.push(download.suggestedFilename()));
-  await page.getByRole("button", { name: "JSONを保存" }).click();
+  await page.getByRole("button", { name: "全キャラを保存" }).click();
   await expect(page.getByRole("alert")).toContainText("デスクトップ版ChromeまたはEdge");
   expect(downloads).toEqual([]);
 });
@@ -149,7 +154,7 @@ test("repeated clicks during Save cannot open multiple dialogs", async ({ page }
     const probe = (window as Window & { __profileSaveProbe: SaveProbe }).__profileSaveProbe;
     probe.mode = "hold";
     const button = [...document.querySelectorAll("button")]
-      .find((node) => node.textContent === "JSONを保存");
+      .find((node) => node.textContent === "全キャラを保存");
     if (!button) throw new Error("Save button not found");
     (button as HTMLButtonElement).click();
     (button as HTMLButtonElement).click();
@@ -169,16 +174,16 @@ test("character JSON controls are paired buttons without duplicate native picker
   await mockPsd(page);
   await openPsd(page);
   const section = page.locator(".character-profile-actions");
-  await expect(section.getByRole("button", { name: "JSONを保存" })).toBeVisible();
-  await expect(section.getByRole("button", { name: "JSONを読み込む" })).toBeVisible();
+  await expect(section.getByRole("button", { name: "全キャラを保存" })).toBeVisible();
+  await expect(section.getByRole("button", { name: "全キャラを読み込む" })).toBeVisible();
   await expect(section.locator("#character-profile-file")).toBeHidden();
 
   const chooserPromise = page.waitForEvent("filechooser");
-  await section.getByRole("button", { name: "JSONを読み込む" }).click();
+  await section.getByRole("button", { name: "全キャラを読み込む" }).click();
   const chooser = await chooserPromise;
   expect(chooser.isMultiple()).toBe(false);
   await chooser.setFiles([]);
-  await expect(section.getByRole("button", { name: "JSONを読み込む" })).toBeEnabled();
+  await expect(section.getByRole("button", { name: "全キャラを読み込む" })).toBeEnabled();
 });
 
 test("character JSON roundtrip keeps ordered preset IDs, Open roles, Unicode and browser recovery", async ({ page, browser }) => {
@@ -220,7 +225,7 @@ test("character JSON roundtrip keeps ordered preset IDs, Open roles, Unicode and
     await mockPsd(fresh);
     await fresh.goto("/");
     await importJson(fresh, saved);
-    await expect(fresh.getByRole("status")).toContainText("キャラクター設定JSONを読み込みました");
+    await expect(fresh.locator(".character-profile-actions [role=status]")).toContainText("全キャラ設定を読み込みました");
     await expect(fresh.locator("[data-preset-id]")).toHaveCount(2);
     expect(await fresh.locator("[data-preset-id]").first().getAttribute("data-preset-id"))
       .toBe(saved.collection.items[0].id);
@@ -269,7 +274,7 @@ test("aiueo explicit selections in JSON v2 roundtrip and reject group targets", 
     await mockPsd(fresh);
     await fresh.goto("/");
     await importJson(fresh, saved);
-    await expect(fresh.getByRole("status")).toContainText("キャラクター設定JSONを読み込みました");
+    await expect(fresh.locator(".character-profile-actions [role=status]")).toContainText("全キャラ設定を読み込みました");
     await fresh.getByRole("button", { name: "詳細を編集" }).click();
     await openMotion(fresh);
     await expect(fresh.locator('.preset-layer[data-layer-path="0/0"]'))
@@ -292,13 +297,13 @@ test("aiueo explicit selections in JSON v2 roundtrip and reject group targets", 
       .toHaveAttribute("data-aiueo-role", "show");
 
     const beforeStorage = await fresh.evaluate(() =>
-      localStorage.getItem("tachie-motion.preset-draft.v2"));
+      localStorage.getItem("tachie-motion.character-drafts.v1"));
     const invalid = structuredClone(saved);
     invalid.collection.items[0].aiueoMouth.a = [{ path: "0", visible: true }];
     await importJson(fresh, invalid);
     await expect(fresh.getByRole("alert")).toContainText("aiueo口形");
     expect(await fresh.evaluate(() =>
-      localStorage.getItem("tachie-motion.preset-draft.v2"))).toBe(beforeStorage);
+      localStorage.getItem("tachie-motion.character-drafts.v1"))).toBe(beforeStorage);
   } finally {
     await other.close();
   }
@@ -334,12 +339,14 @@ test("malformed profiles and changed source reject without touching current stat
     expect(await page.evaluate(() => localStorage.getItem("tachie-motion.preset-draft.v2"))).toBe(originalStorage);
   }
 
+  await expect(page.locator("#character-profile-file")).toBeEnabled();
   await page.locator("#character-profile-file").setInputFiles({
     name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{bad"),
   });
   await expect(page.getByRole("alert")).toContainText("解析できません");
+  await expect(page.locator("#character-profile-file")).toBeEnabled();
   await page.locator("#character-profile-file").setInputFiles({
-    name: "oversized.json", mimeType: "application/json", buffer: Buffer.alloc(2_000_001, 32),
+    name: "oversized.json", mimeType: "application/json", buffer: Buffer.alloc(32_000_001, 32),
   });
   await expect(page.getByRole("alert")).toContainText("大きすぎます");
   expect(await page.evaluate(() => localStorage.getItem("tachie-motion.preset-draft.v2"))).toBe(originalStorage);
@@ -389,7 +396,7 @@ test("group Open targets reject without replacing edits; custom leaf targets rem
   });
   await importJson(page, valid);
   await confirmation;
-  await expect(page.getByRole("status")).toContainText("キャラクター設定JSONを読み込みました");
+  await expect(page.locator(".character-profile-actions [role=status]")).toContainText("全キャラ設定を読み込みました");
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
   const roundtrip = await exportJson(page);
   expect(roundtrip.collection.items[0].openMouth).toEqual(valid.collection.items[0].openMouth);
@@ -438,7 +445,7 @@ test("safe legacy opaque preset ID imports and opens detail without a name draft
   });
   await importJson(page, saved);
   await confirmation;
-  await expect(page.getByRole("status")).toContainText("キャラクター設定JSONを読み込みました");
+  await expect(page.locator(".character-profile-actions [role=status]")).toContainText("全キャラ設定を読み込みました");
   await expect(page.locator("[data-preset-id]")).toHaveAttribute("data-preset-id", legacyId);
   await page.getByRole("button", { name: "詳細を編集" }).click();
   await expect(page.locator("#preset-name")).toHaveValue("通常");
@@ -570,10 +577,8 @@ test("importing current-v2 character JSON with missing blink timing commits defa
   page.on("dialog", (dialog) => { void dialog.accept(); });
   await importJson(page, profile);
   await expect(page.locator(".character-profile-actions [role=status]"))
-    .toContainText("キャラクター設定JSONを読み込みました");
-  const savedDraft = await page.evaluate(() => JSON.parse(
-    localStorage.getItem("tachie-motion.preset-draft.v2")!,
-  ));
+    .toContainText("全キャラ設定を読み込みました");
+  const savedDraft = await page.evaluate(() => JSON.parse(localStorage.getItem("tachie-motion.character-drafts.v1")!).groups[0].draft);
   expect(savedDraft.collection.blinkTiming).toEqual({
     intervalMs: 3000, closedMs: 120, jitterMs: 500, phaseMs: 700, seed: 0,
   });
@@ -605,10 +610,8 @@ test("explicit character blink timing round-trips through profile JSON", async (
   page.on("dialog", (dialog) => { void dialog.accept(); });
   await importJson(page, exported);
   await expect(page.locator(".character-profile-actions [role=status]"))
-    .toContainText("キャラクター設定JSONを読み込みました");
-  const restored = await page.evaluate(() => JSON.parse(
-    localStorage.getItem("tachie-motion.preset-draft.v2")!
-  ));
+    .toContainText("全キャラ設定を読み込みました");
+  const restored = await page.evaluate(() => JSON.parse(localStorage.getItem("tachie-motion.character-drafts.v1")!).groups[0].draft);
   expect(restored.collection.blinkTiming).toEqual(timing);
 
   const invalid = structuredClone(exported);

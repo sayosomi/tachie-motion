@@ -197,7 +197,7 @@ test("character profile exports feed the v5 project without mixing presets or li
   const lastSave = () => page.evaluate(() => JSON.parse(
     (window as Window & { __groupExports: string[] }).__groupExports.at(-1)!));
   await page.goto("/");
-  const profiles: any[] = [];
+
   for (const [name, path, preset] of [["A", aPath, "笑顔A"], ["B", bPath, "笑顔B"]]) {
     await createGroup(page, name);
     await loadPsd(page, path);
@@ -206,22 +206,17 @@ test("character profile exports feed the v5 project without mixing presets or li
     await page.locator("#preset-name").fill(preset);
     await page.locator("#preset-name").press("Tab");
     await page.getByRole("button", { name: "← 一覧へ" }).click();
-    await page.getByRole("button", { name: "JSONを保存", exact: true }).click();
-    await expect(page.locator(".character-profile-actions [role=status]")).toContainText("JSONを保存しました");
-    profiles.push(await lastSave());
   }
+  await page.getByRole("button", { name: "全キャラを保存" }).click();
+  await expect(page.locator(".character-profile-actions [role=status]")).toContainText("2人分");
+  const library = await lastSave();
+  expect(library.characters.map((entry: any) => entry.name)).toEqual(["A", "B"]);
+  const profiles = library.characters.map((entry: any) => entry.profile);
   expect(profiles[0].source.path).toBe(aPath);
   expect(profiles[1].source.path).toBe(bPath);
-
   await page.getByRole("button", { name: "制作（試作）" }).click();
-  for (const [i, name] of ["A", "B"].entries()) {
-    await page.getByRole("textbox", { name: "追加するキャラ名" }).fill(name);
-    await page.locator("#production-character-input").setInputFiles({
-      name: "profile.json", mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(profiles[i])),
-    });
-    await expect(page.locator("[data-production-character]")).toHaveCount(i + 1);
-  }
+  await page.getByRole("button", { name: "全員を追加" }).click();
+  await expect(page.locator("[data-production-character]")).toHaveCount(2);
   await page.locator("#production-wav-path-advanced").evaluate((el) => {
     (el as HTMLDetailsElement).open = true;
   });

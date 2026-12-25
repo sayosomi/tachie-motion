@@ -1,0 +1,66 @@
+import { useRef, useState } from "react";
+import { saveJsonFile } from "./browserJsonSave";
+import { readLibrary, serializeLibrary } from "./characterLibrary";
+import type { CharacterDraftCatalog } from "./characterDraftCatalog";
+
+type Props = {
+  disabled: boolean;
+  canSave: boolean;
+  begin: () => boolean;
+  finish: () => void;
+  snapshot: () => CharacterDraftCatalog;
+  restore: (catalog: CharacterDraftCatalog) => boolean;
+};
+
+export default function CharacterLibraryFiles(props: Props) {
+  const input = useRef<HTMLInputElement>(null);
+  const [action, setAction] = useState<"save" | "load" | null>(null);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  async function run(file?: File) {
+    if (props.disabled || !props.begin()) return;
+    setAction(file ? "load" : "save");
+    setMessage("");
+    setError("");
+    try {
+      if (file) {
+        if (props.restore(await readLibrary(file))) setMessage("全キャラ設定を読み込みました。");
+      } else {
+        const catalog = props.snapshot();
+        const result = await saveJsonFile(serializeLibrary(catalog), "tachie-character-library",
+          "tachie-characters.json", "全キャラ設定JSON");
+        setMessage(result.status === "cancelled" ? "保存をキャンセルしました。" :
+          `${catalog.groups.length}人分のJSONを保存しました：${result.filename}`);
+      }
+    } catch (failure) {
+      setError((file ? "読込失敗：" : "JSONを保存できませんでした：") +
+        (failure instanceof Error ? failure.message : String(failure)));
+    } finally {
+      props.finish();
+      setAction(null);
+    }
+  }
+
+  return <section className="panel character-profile-actions" aria-label="全キャラ設定">
+    <div className="panel-heading">
+      <h2>キャラクター設定</h2>
+      <div className="profile-file-actions">
+        <button type="button" className="secondary" disabled={props.disabled || !!action || !props.canSave}
+          onClick={() => void run()}>{action === "save" ? "保存中…" : "全キャラを保存"}</button>
+        <button type="button" className="secondary" disabled={props.disabled || !!action}
+          onClick={() => input.current?.click()}>{action === "load" ? "照合中…" : "全キャラを読み込む"}</button>
+        <input ref={input} id="character-profile-file" type="file" hidden
+          accept=".json,application/json" disabled={props.disabled || !!action}
+          aria-label="全キャラ設定JSONファイル" onChange={event => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) void run(file);
+          }} />
+      </div>
+    </div>
+    <p className="hint profile-hint">このブラウザに自動保存します。バックアップは全員分を1つのJSONに保存できます。復元には元のPSDが必要です。</p>
+    {message && <p role="status" className="hint profile-status">{message}</p>}
+    {error && <p role="alert" className="hint warning">{error}</p>}
+  </section>;
+}

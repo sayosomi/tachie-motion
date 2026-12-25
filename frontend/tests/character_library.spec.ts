@@ -1,0 +1,108 @@
+import { expect, test, type Page } from "@playwright/test";
+import { aPath, bPath, catalog, createGroup, key, loadPsd, mocks, response, selectGroup } from "./characterGroupFixtures";
+
+async function openLibrary(page: Page, value: unknown) {
+  const input = page.locator("#character-profile-file");
+  await expect(input).toBeEnabled();
+  await input.setInputFiles({ name: "all.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(value)) });
+}
+
+async function configure(page: Page) {
+  await mocks(page);
+  await page.addInitScript(() => {
+    const writes: string[] = [];
+    Object.assign(window, { writes, showSaveFilePicker: async () => ({
+      name: "characters.json", createWritable: async () => ({
+        write: async (text: string) => writes.push(text), close: async () => {},
+      }),
+    }) });
+  });
+  await page.goto("/");
+  for (const [name, path] of [["あんこ", aPath], ["ぼぶ", bPath]]) {
+    await createGroup(page, name);
+    await loadPsd(page, path);
+    await page.getByRole("button", { name: "＋ 作成" }).click();
+    await page.locator("#preset-name").fill(name + "笑顔");
+    await page.locator("#preset-name").press("Tab");
+    await page.getByRole("button", { name: "← 一覧へ" }).click();
+  }
+  await createGroup(page, "準備中");
+  await selectGroup(page, "ぼぶ");
+  await expect(page.locator("[data-preset-id]")).toHaveCount(2);
+  await page.getByRole("button", { name: "全キャラを保存" }).click();
+  await expect(page.locator(".character-profile-actions")).toContainText("3人分");
+  const writes = await page.evaluate(() => (window as Window & { writes: string[] }).writes);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).not.toMatch(/nameDrafts|data:image|preview/);
+  return JSON.parse(writes[0]);
+}
+
+test("one library restores every group, order, selection and stable IDs in another browser", async ({ page, browser }) => {
+  const file = await configure(page);
+  const original = await catalog(page);
+  expect(file.characters.map((c: any) => c.id)).toEqual(original.groups.map((c: any) => c.id));
+  expect(file.characters[2].profile).toBeNull();
+  const other = await browser.newPage({ baseURL: "http://127.0.0.1:8765" });
+  try {
+    await mocks(other);
+    await other.goto("/");
+    await openLibrary(other, file);
+    await expect(other.getByRole("button", { name: "ぼぶ", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(other.getByText("ぼぶ笑顔", { exact: true })).toBeVisible();
+    const saved = await catalog(other);
+    expect(saved.selectedId).toBe(original.selectedId);
+    expect(saved.groups).toEqual(original.groups.map((g: any) => g.draft ?
+      { ...g, draft: { ...g.draft, nameDrafts: {} } } : g));
+    await other.reload();
+    await selectGroup(other, "あんこ");
+    await expect(other.getByText("あんこ笑顔", { exact: true })).toBeVisible();
+    await other.getByRole("button", { name: "制作（試作）" }).click();
+    await expect(other.locator("#production-character-input")).toHaveCount(0);
+    await other.getByLabel("登録済みキャラ").selectOption(saved.groups[1].id);
+    await other.getByRole("button", { name: "選択したキャラを追加" }).click();
+    await expect(other.locator("[data-production-character]")).toHaveAttribute("data-production-character", saved.groups[1].id);
+    await other.getByRole("button", { name: "全員を追加" }).click();
+    await expect(other.locator("[data-production-character]")).toHaveCount(2);
+    await expect(other.getByRole("button", { name: "全員を追加" })).toBeDisabled();
+  } finally { await other.close(); }
+});
+
+test("bad second PSD prevents partial replacement and partial production addition", async ({ page }) => {
+  const file = await configure(page);
+  file.characters[0].name = "差し替え";
+  const before = await catalog(page);
+  await page.route("**/api/psd", route => {
+    const path = route.request().postDataJSON().path;
+    return route.fulfill({ json: path === bPath ? { ...response(path), fingerprint: "99:99" } : response(path) });
+  });
+  await openLibrary(page, file);
+  await expect(page.getByRole("alert")).toContainText("ぼぶ");
+  expect(await catalog(page)).toEqual(before);
+  await page.getByRole("button", { name: "制作（試作）" }).click();
+  await page.getByRole("button", { name: "全員を追加" }).click();
+  await expect(page.getByRole("alert")).toContainText("ぼぶ");
+  await expect(page.locator("[data-production-character]")).toHaveCount(0);
+});
+
+test("replacing the same selected ID refreshes the editor and rejects invalid or individual files", async ({ page }) => {
+  const file = await configure(page);
+  const before = await catalog(page);
+  for (const invalid of [file.characters[0].profile,
+    { ...file, characters: [file.characters[1], file.characters[1]] },
+    { ...file, selectedId: "unknown" }]) {
+    await openLibrary(page, invalid);
+    await expect(page.locator(".character-profile-actions [role=alert]")).toBeVisible();
+    expect(await catalog(page)).toEqual(before);
+  }
+  file.characters[1].profile.collection.items[1].name = "復元後";
+  page.once("dialog", d => d.dismiss());
+  await openLibrary(page, file);
+  await expect(page.locator("#character-profile-file")).toBeEnabled();
+  expect(await catalog(page)).toEqual(before);
+  page.once("dialog", d => d.accept());
+  await openLibrary(page, file);
+  await expect(page.getByText("復元後", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("復元後", { exact: true })).toBeVisible();
+  expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k)!).selectedId, key)).toBe(before.selectedId);
+});

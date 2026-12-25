@@ -1,3 +1,4 @@
+import { libraryOf } from "./libraryFixtures";
 import { expect, test, type Page } from "@playwright/test";
 import type { Layer } from "../src/LayerTree";
 import type { Presets } from "../src/presetModel";
@@ -190,7 +191,7 @@ test("character JSON import rejects old conflicting states but keeps current dra
   malformed.collection.items[0].base[2].visible = true;
   await page.locator("#character-profile-file").setInputFiles({
     name: "legacy.json", mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(malformed)),
+    buffer: Buffer.from(JSON.stringify(libraryOf(malformed))),
   });
   await expect(page.getByRole("alert")).toContainText("*排他");
   await expect(page.locator("[data-preset-id]")).toHaveCount(2);

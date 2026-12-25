@@ -1,3 +1,4 @@
+import { libraryOf } from "./libraryFixtures";
 import { expect, test } from "@playwright/test";
 import { key, legacyKey, aPath, bPath, mocks, loadPsd, createGroup, catalog } from "./characterGroupFixtures";
 
@@ -100,13 +101,18 @@ test("late PSD response cannot revive a deleted group or overwrite its namesake"
 
 async function importSameProfile(page: import("@playwright/test").Page) {
   const { path, fingerprint, collection } = (await catalog(page)).groups[0].draft;
-  await createGroup(page, "B");
   const profile = { format: "tachie-motion-character-profile", version: 2,
     source: { path, fingerprint, layerPaths: ["0", "1"] }, collection };
+  const library = libraryOf(profile);
+  library.characters[0].name = "A";
+  library.characters.push({ id: "b", name: "B", profile });
+  library.selectedId = "b";
+  page.once("dialog", d => d.accept());
   await expect(page.locator("#character-profile-file")).toBeEnabled();
   await page.locator("#character-profile-file").setInputFiles({
-    name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(profile)),
+    name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(library)),
   });
+  await expect(page.getByRole("button", { name: "B", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
 }
 

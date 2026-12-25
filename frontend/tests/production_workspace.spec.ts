@@ -1,3 +1,4 @@
+import { registerForProduction } from "./libraryFixtures";
 import { expect, test, type Page } from "@playwright/test";
 
 const psdLayers = [
@@ -75,11 +76,7 @@ async function start(page: Page) {
 }
 
 async function addCharacter(page: Page, path: string, prefix: string, name: string) {
-  await page.getByRole("textbox", { name: "追加するキャラ名" }).fill(name);
-  await page.locator("#production-character-input").setInputFiles({
-    name: "キャラ設定.json", mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(profile(path, prefix))),
-  });
+  await registerForProduction(page, prefix, name, profile(path, prefix));
   await expect(page.locator("[data-production-character]")).toHaveCount(prefix === "a" ? 1 : 2);
 }
 

@@ -1,3 +1,4 @@
+import { registerForProduction } from "./libraryFixtures";
 import { expect, test, type Page } from "@playwright/test";
 
 const wavPath = "/tmp/音声 e\u0301.wav";
@@ -177,10 +178,7 @@ test("change-point add button is disabled at the shared 2048-point limit", async
       base: layers.map(({ path, visible }) => ({ path, visible })),
     }] },
   };
-  await page.locator("#production-character-input").setInputFiles({
-    name: "character.json", mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(profile)),
-  });
+  await registerForProduction(page, "a", "A", profile);
   await expect(page.locator("[data-production-character]")).toHaveCount(1);
   await addWavDirect(page);
   const snapshot = await save(page);

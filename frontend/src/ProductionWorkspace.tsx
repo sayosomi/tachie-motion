@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
-import { parseCharacterProfile, validateCharacterProfileOpenTargets } from "./characterProfile";
-import { MAX_PROFILE_SIZE } from "./characterProfile";
+import ProductionLibrary from "./ProductionLibrary";
+import { profileFromDraft, verifyProfile } from "./characterLibrary";
+import { CHARACTER_DRAFT_CATALOG_KEY, type CatalogSnapshot } from "./characterDraftCatalog";
 import NativeFilePicker from "./NativeFilePicker";
 import ProductionCharacterNameField from "./ProductionCharacterNameField";
 import ProductionProjectFiles from "./ProductionProjectFiles";
@@ -10,10 +11,7 @@ import {
   initialProductionProject, removeProductionCharacter,
 } from "./multiProjectEditing";
 import type { NextProjectFile } from "./multiProjectFile";
-import type { Layer } from "./LayerTree";
 import type { WavData } from "./utteranceItems";
-
-type PsdInspection = { fingerprint: string; layers: Layer[] };
 
 async function inspect<T>(kind: "psd" | "wav", path: string): Promise<T> {
   const response = await fetch("/api/" + kind, {
@@ -30,8 +28,8 @@ function reason(error: unknown): string {
 }
 
 export default function ProductionWorkspace({
-  onProjectBusyChange,
-}: { onProjectBusyChange: (busy: boolean) => void }) {
+  onProjectBusyChange, active,
+}: { active: boolean; onProjectBusyChange: (busy: boolean) => void }) {
   const [project, setProject] = useState<NextProjectFile>(initialProductionProject);
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
@@ -40,10 +38,8 @@ export default function ProductionWorkspace({
   const projectEpoch = useRef(0);
   const pickerEpoch = useRef<number | null>(null);
   const [wavPath, setWavPath] = useState("");
-  const [newCharacterName, setNewCharacterName] = useState("");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  const profileInput = useRef<HTMLInputElement>(null);
 
   function lock(active: boolean) {
     locked.current = active;
@@ -108,23 +104,23 @@ export default function ProductionWorkspace({
     }
   }
 
-  async function addProfile(file: File) {
+  async function addRegistered(snapshot: CatalogSnapshot, ids: string[]) {
     if (!begin()) return;
     try {
-      if (file.size > MAX_PROFILE_SIZE) throw new Error("キャラクター設定JSONが大きすぎます");
-      const profile = parseCharacterProfile(await file.text());
-      const result = await inspect<PsdInspection>("psd", profile.source.path);
-      if (result.fingerprint !== profile.source.fingerprint ||
-          result.layers.length !== profile.source.layerPaths.length ||
-          result.layers.some((entry, i) => entry.path !== profile.source.layerPaths[i])) {
-        throw new Error("元PSDが保存時の内容と一致しません");
+      let next = project;
+      for (const id of ids) {
+        const group = snapshot.catalog.groups.find(g => g.id === id);
+        if (!group) throw new Error("キャラが見つかりません");
+        const profile = profileFromDraft(group);
+        try { await verifyProfile(profile); }
+        catch (failure) { throw new Error(`「${group.name}」: ${reason(failure)}`); }
+        next = addProductionCharacter(next, id, group.name, profile);
       }
-      validateCharacterProfileOpenTargets(profile, result.layers);
-      const fallbackName = profile.source.path.split(/[\\/]/).at(-1)?.replace(/\.psd$/i, "") ?? "";
-      const name = newCharacterName.trim() || fallbackName;
-      setProject(addProductionCharacter(project, crypto.randomUUID(), name, profile));
-      setNewCharacterName("");
-      setStatus("キャラクター設定を追加しました。元のJSONやPSDは変更していません。");
+      if (localStorage.getItem(CHARACTER_DRAFT_CATALOG_KEY) !== snapshot.raw) {
+        throw new Error("照合中にキャラ設定が更新されました。もう一度選択してください。");
+      }
+      setProject(next);
+      setStatus(`${ids.length}人のキャラを追加しました。`);
     } catch (failure) {
       setError("キャラクターを登録できません：" + reason(failure));
     } finally {
@@ -195,24 +191,7 @@ export default function ProductionWorkspace({
 
     <section className="project-edit-section" aria-label="キャラクター設定">
       <h2>キャラクター</h2>
-      <p className="hint">既存のキャラクター設定JSON（v2）を読み込み、PSDの一致を確認して追加します。</p>
-      <div className="input-row">
-        <label>キャラ名
-          <input aria-label="追加するキャラ名" value={newCharacterName}
-            onChange={(event) => setNewCharacterName(event.target.value)}
-            disabled={busy} placeholder="未入力ならPSD名" />
-        </label>
-        <button type="button" className="secondary" disabled={busy}
-          onClick={() => profileInput.current?.click()}>キャラクター設定JSONを追加</button>
-        <input type="file" hidden ref={profileInput} id="production-character-input"
-          aria-label="追加するキャラクター設定JSONファイル"
-          accept=".json,application/json" disabled={busy}
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-            if (file) void addProfile(file);
-          }} />
-      </div>
+      {active && <ProductionLibrary busy={busy} characters={project.characters} onAdd={addRegistered} />}
       {project.characters.map((character) => <div key={character.id}
         data-production-character={character.id}>
         <div className="input-row">

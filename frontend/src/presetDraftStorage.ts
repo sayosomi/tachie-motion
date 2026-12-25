@@ -16,6 +16,7 @@ export type PresetDraft = {
   fingerprint: string;
   collection: Presets;
   nameDrafts: Record<string, string>;
+  emptyLayerPaths?: string[];
 };
 
 /** Optional isolated recovery store; the old single-character path uses the default. */

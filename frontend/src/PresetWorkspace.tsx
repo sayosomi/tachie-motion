@@ -15,11 +15,6 @@ import {
   type Presets, type UnifiedPreset, withDefaultBlinkTiming, setPresetThumbnail,
 } from "./presetModel";
 import { matchesSource, persistMissingBlinkTiming, PresetDraftChangedError, readPresetDraft, writePresetDraft, type PresetDraft, type PresetDraftStore } from "./presetDraftStorage";
-import {
-  MAX_PROFILE_SIZE, matchesCharacterProfileSource, parseCharacterProfile,
-  serializeCharacterProfile, validateCharacterProfileOpenTargets,
-} from "./characterProfile";
-import { saveCharacterProfileFile } from "./characterProfileSave";
 import { effectiveMouthGroups, effectiveEyeGroups, setMouthGroups, setEyeGroups,
   validMotionGroups } from "./motionGroups";
 import { validatePsdChoices } from "./psdChoice";
@@ -78,13 +73,9 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
   const [dirty, setDirty] = useState(false);
   const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
   const [restoreMessage, setRestoreMessage] = useState("");
-  const [profileMessage, setProfileMessage] = useState("");
   const [invalidRecovery, setInvalidRecovery] = useState(false);
   const [checkingRecovery, setCheckingRecovery] = useState(true);
   const savedRecovery = useRef<PresetDraft | null>(null);
-  const profileFileInput = useRef<HTMLInputElement>(null);
-  const savingProfileRef = useRef(false);
-  const [savingProfile, setSavingProfile] = useState(false);
   const editVersion = useRef(0);
   // An old legacy editor can finish loading after a different editor has
   // saved to the same key. Invalidate it synchronously on unmount.
@@ -100,7 +91,8 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
       pending: checkingRecovery || busy,
       failed: !psd && (invalidRecovery || !!savedRecovery.current),
       draft: psd?.fingerprint && loadedPath
-        ? { version: 2, path: loadedPath, fingerprint: psd.fingerprint, collection, nameDrafts }
+        ? { version: 2, path: loadedPath, fingerprint: psd.fingerprint, collection, nameDrafts,
+            ...(!collection.items.length && { emptyLayerPaths: psd.layers.map(l => l.path) }) }
         : null,
     });
   }, [onInitialRegistration, checkingRecovery, busy, invalidRecovery, psd, loadedPath, collection, nameDrafts]);
@@ -171,7 +163,8 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
     path: string = loadedPath, fingerprint: string | undefined = psd?.fingerprint): boolean {
     if (!path || !fingerprint) return false;
     try {
-      (draftStore?.write ?? writePresetDraft)({ version: 2, path, fingerprint, collection: next, nameDrafts: drafts });
+      (draftStore?.write ?? writePresetDraft)({ version: 2, path, fingerprint, collection: next, nameDrafts: drafts,
+        ...(!next.items.length && psd && { emptyLayerPaths: psd.layers.map(l => l.path) }) });
       return true;
     } catch {
       setError("ブラウザに自動保存できません。再読み込み前に空き容量・保存設定を確認してください。");
@@ -272,100 +265,6 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function saveCharacterProfile() {
-    if (!psd || busy || checkingRecovery || savingProfileRef.current) return;
-    if (pendingNameEdit) {
-      setError("名前の編集中です。変更を確定してからJSONを保存してください。");
-      return;
-    }
-    let json: string;
-    try {
-      json = serializeCharacterProfile(loadedPath, psd.fingerprint, psd.layers, collection);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      return;
-    }
-    savingProfileRef.current = true;
-    setSavingProfile(true);
-    setError("");
-    setProfileMessage("保存場所とファイル名を選択してください。");
-    try {
-      const result = await saveCharacterProfileFile(json);
-      setProfileMessage(result.status === "saved"
-        ? "JSONを保存しました：" + result.filename : "JSONの保存をキャンセルしました。");
-    } catch (err) {
-      setProfileMessage("");
-      setError("JSONを保存できませんでした：" + (err instanceof Error ? err.message : String(err)));
-    } finally {
-      savingProfileRef.current = false;
-      setSavingProfile(false);
-    }
-  }
-
-  async function importCharacterProfile(file: File) {
-    if (busy || checkingRecovery) return;
-    const startVersion = editVersion.current;
-    setBusy(true);
-    setError("");
-    setProfileMessage("");
-    try {
-      if (file.size > MAX_PROFILE_SIZE) throw new Error("キャラクター設定JSONが大きすぎます");
-      const profile = parseCharacterProfile(await file.text());
-      if (!mounted.current) return;
-      let data: PsdData;
-      try {
-        data = await api<PsdData>("psd", { path: profile.source.path });
-      } catch {
-        throw new Error("JSONが参照するPSDを開けません。元の場所にあるか確認してください。編集内容は保持しています。");
-      }
-      if (!mounted.current) return;
-      if (!matchesCharacterProfileSource(profile, profile.source.path, data.fingerprint, data.layers)) {
-        throw new Error("PSDの内容またはレイヤー構造が保存時と一致しません。編集内容は保持しています。");
-      }
-      validateCharacterProfileOpenTargets(profile, data.layers);
-      if (editVersion.current !== startVersion) {
-        throw new Error("読込み中に編集内容が変更されたため、JSONの反映を中止しました。");
-      }
-      if (draftStore) {
-        const current = draftStore.read();
-        if (current && (current.path !== profile.source.path ||
-            current.fingerprint !== profile.source.fingerprint)) {
-          throw new Error("別のPSDの設定JSONは新しいキャラとして追加してください。");
-        }
-      }
-      if ((psd || savedRecovery.current || invalidRecovery) &&
-          !window.confirm("現在のプリセット編集内容を、選択したキャラクター設定JSONで置き換えますか？")) {
-        return;
-      }
-      if (editVersion.current !== startVersion) {
-        throw new Error("読込み中に編集内容が変更されたため、JSONの反映を中止しました。");
-      }
-      // Durable recovery write first: on storage failure keep the current UI.
-      const importedCollection = withDefaultBlinkTiming(profile.collection);
-      (draftStore?.write ?? writePresetDraft)({
-        version: 2, path: profile.source.path, fingerprint: profile.source.fingerprint,
-        collection: importedCollection, nameDrafts: {},
-      });
-      editVersion.current += 1;
-      setPsd(data);
-      setPsdPath(profile.source.path);
-      setLoadedPath(profile.source.path);
-      setCollection(importedCollection);
-      setNameDrafts({});
-      setPreviews({});
-      setDirty(false);
-      savedRecovery.current = null;
-      setInvalidRecovery(false);
-      setRestoreMessage("");
-      setProfileMessage("キャラクター設定JSONを読み込みました。");
-      navigate(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -549,28 +448,6 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
         onApply={() => { void loadPsd(); }} applyLabel={busy ? "読み込み中…" : "読み込む"} />
       {psd && <p className="meta">キャンバス {psd.width} × {psd.height} px ／ レイヤー {psd.layers.length}件</p>}
       {psd && psdPath !== loadedPath && <p className="hint warning">新しいPSDパスを入力中です。読み込むまでは現在のプリセットを保持します。</p>}
-    </section>
-    <section className="panel character-profile-actions">
-      <div className="panel-heading">
-        <h2>キャラクター設定</h2>
-        <div className="profile-file-actions">
-          <button type="button" className="secondary" onClick={() => { void saveCharacterProfile(); }}
-            disabled={!psd || busy || checkingRecovery || savingProfile}>{savingProfile ? "保存中…" : "JSONを保存"}</button>
-          <button type="button" className="secondary"
-            disabled={busy || checkingRecovery || savingProfile}
-            onClick={() => profileFileInput.current?.click()}>JSONを読み込む</button>
-          <input ref={profileFileInput} id="character-profile-file" type="file" hidden
-            accept=".json,application/json" disabled={busy || checkingRecovery || savingProfile}
-            aria-label="キャラクター設定JSONファイル"
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              if (file) void importCharacterProfile(file);
-            }} />
-        </div>
-      </div>
-      <p className="hint profile-hint">保存時にファイル名と保存先を選択できます。読み込みには元のPSDが必要です。</p>
-      {profileMessage && <p className="hint profile-status" role="status">{profileMessage}</p>}
     </section>
     {psd && active ? <PresetDetail
       preset={active} layers={psd.layers} preview={activePreview?.image}

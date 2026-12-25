@@ -1,5 +1,6 @@
+import CharacterLibraryFiles from "./CharacterLibraryFiles";
 import { presetUrl } from "./presetNavigation";
-import { type Ref, useImperativeHandle, useEffect, useRef, useState } from "react";
+import { type Ref, useCallback, useImperativeHandle, useEffect, useRef, useState } from "react";
 import PresetWorkspace, { type InitialRegistration } from "./PresetWorkspace";
 import type { UtteranceItem } from "./utteranceItems";
 import type { PresetDraftStore } from "./presetDraftStorage";
@@ -27,6 +28,14 @@ function message(error: unknown): string {
  * single-character editor and export path retain their original storage. */
 export default function CharacterPresetWorkspace(props: Props) {
   const [initial, setInitial] = useState<InitialRegistration>({ pending: true, failed: false, draft: null });
+  const [initialId] = useState(() => crypto.randomUUID());
+  const fileLock = useRef(false);
+  const [fileBusy, setFileBusy] = useState(false);
+  const initialRevision = useRef(0);
+  const reportInitial = useCallback((state: InitialRegistration) => {
+    initialRevision.current++;
+    setInitial(state);
+  }, []);
   const snapshotRef = useRef<CatalogSnapshot | null>(null);
   const ownsLock = useRef(false);
   const generation = useRef(0);
@@ -93,14 +102,14 @@ export default function CharacterPresetWorkspace(props: Props) {
     return value;
   }
 
-  function commit(next: CharacterDraftCatalog) {
+  function commit(next: CharacterDraftCatalog, replacing = false) {
     const previous = current();
     const updated = commitCharacterDraftCatalog(localStorage, previous.raw, next);
     // Storage is committed. A browser history error must not roll back the UI.
     snapshotRef.current = updated;
     setSnapshot(updated);
     setError("");
-    if (previous.catalog.selectedId !== updated.catalog.selectedId) {
+    if (replacing || previous.catalog.selectedId !== updated.catalog.selectedId) {
       generation.current++;
       const url = new URL(location.href);
       if (!url.searchParams.has("preset")) return;
@@ -187,7 +196,7 @@ export default function CharacterPresetWorkspace(props: Props) {
     const ok = change((catalog) => {
       if (form === "rename" && scope) return renameCharacterDraftGroup(catalog, scope, name);
       if (form !== "add") throw new Error("キャラ追加操作が不正です");
-      return addCharacterDraftGroup(catalog, crypto.randomUUID(), name,
+      return addCharacterDraftGroup(catalog, registeringFirst ? initialId : crypto.randomUUID(), name,
         registeringFirst ? initial.draft : null);
     });
     if (ok) {
@@ -197,22 +206,44 @@ export default function CharacterPresetWorkspace(props: Props) {
     }
   }
 
+  const revision = initialRevision.current;
+  function librarySnapshot(): CharacterDraftCatalog {
+    const { catalog, raw } = current();
+    if (raw !== null || !initial.draft) return catalog;
+    const name = initial.draft.path.split("/").pop()?.replace(/\.psd$/i, "").trim() || "キャラ1";
+    return addCharacterDraftGroup(catalog, initialId, name, initial.draft);
+  }
+
+  function replaceLibrary(next: CharacterDraftCatalog) {
+    if (!ownsLock.current) return false;
+    if (current() !== snapshot || revision !== initialRevision.current) {
+      throw new Error("読込み中に編集内容が変更されたため、反映を中止しました。");
+    }
+    if ((snapshot.catalog.groups.length || initial.draft || initial.failed) &&
+        !window.confirm(`現在の全キャラを${next.groups.length}人分のキャラクター設定JSONで置き換えますか？この操作は元に戻せません。`)) {
+      return false;
+    }
+    commit(next, true);
+    setInitial({ pending: false, failed: false, draft: null });
+    return true;
+  }
+
   return <>
     <section className="panel character-preset-groups" aria-label="キャラクター切替">
       <div className="panel-heading">
         <h2>キャラクター</h2>
         <div className="input-row">
-          <button type="button" className="secondary" disabled={access !== "ready"}
+          <button type="button" className="secondary" disabled={fileBusy || access !== "ready"}
             onClick={() => startForm("add")}>＋ キャラ追加</button>
-          {scope && <button type="button" className="secondary" disabled={access !== "ready"}
+          {scope && <button type="button" className="secondary" disabled={fileBusy || access !== "ready"}
             onClick={() => startForm("rename")}>キャラ名変更</button>}
-          {scope && <button type="button" className="secondary" disabled={!!form || access !== "ready"}
+          {scope && <button type="button" className="secondary" disabled={fileBusy || !!form || access !== "ready"}
             onClick={removeSelected}>キャラを削除</button>}
         </div>
       </div>
       {access === "loading" && <p className="hint">キャラ別設定の編集ロックを確認中です。別タブで編集中の場合は、そのタブを閉じてください。</p>}
       {!!snapshot?.catalog.groups.length && <div className="input-row" role="group" aria-label="編集するキャラ">
-        {snapshot.catalog.groups.map((group) => <button type="button" key={group.id}
+        {snapshot.catalog.groups.map((group) => <button type="button" key={group.id} disabled={fileBusy}
           aria-pressed={group.id === scope}
           onClick={() => switchGroup(group.id)}>{group.name}</button>)}
       </div>}
@@ -232,9 +263,20 @@ export default function CharacterPresetWorkspace(props: Props) {
       {access === "ready" && !scope && !form &&
         <p className="hint">「＋ キャラ追加」で名前を登録してから、キャラごとにPSDを読み込めます。</p>}
     </section>
+    {access === "ready" && snapshot && <CharacterLibraryFiles
+      disabled={!!form || (snapshot.raw === null && initial.pending)}
+      canSave={!!snapshot.catalog.groups.length || !!initial.draft}
+      begin={() => {
+        if (fileLock.current) return false;
+        fileLock.current = true;
+        setFileBusy(true);
+        return true;
+      }}
+      finish={() => { fileLock.current = false; setFileBusy(false); }}
+      snapshot={librarySnapshot} restore={replaceLibrary} />}
     {access === "ready" && (scope || snapshot?.raw === null) &&
-      <PresetWorkspace key={scope ? "character:" + scope : "initial"}
-      onInitialRegistration={snapshot?.raw === null ? setInitial : undefined}
+      <PresetWorkspace key={scopeGeneration}
+      onInitialRegistration={snapshot?.raw === null ? reportInitial : undefined}
       utterances={scope ? noUtterances : props.utterances}
       isWavRegistrationPending={scope ? noPendingWavs : props.isWavRegistrationPending}
       characterId={scope ?? null} draftStore={draftStore} />}
