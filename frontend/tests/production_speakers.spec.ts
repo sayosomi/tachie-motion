@@ -9,6 +9,7 @@ test("only one distinct character name in the WAV stem qualifies", () => {
   expect(matchSpeaker("/東 京/002_ほ\u3099ふ\u3099_ぼぶ.WAV", names)).toBe("a");
   expect(matchSpeaker("C:\\ぼぶ\\東 京 001.wav", names)).toBe("b");
   expect(matchSpeaker("/ぼぶ/東京.wav", names)).toBeNull();
+  expect(matchSpeaker("/tmp/ぼぶ\\東 京.wav", names)).toBeNull();
   expect(matchSpeaker("/tmp/ぼぶ_東 京.wav", names)).toBeNull();
   expect(matchSpeaker("ぼぶ.wav", [a, { id: "other", name: "ぼぶ" }])).toBeNull();
   expect(matchSpeaker("ぼぶ.wav", [a, { id: "short", name: "ぼ" }])).toBeNull();
@@ -92,4 +93,16 @@ test("unavailable PSD leaves just its matching rows unassigned and allows a late
   expect((await save(page)).wavs.map((w: any) => w.speakerId)).toEqual([null,b,null,null,null,null]);
   await page.getByRole("button", { name: /未割り当ての話者を判定/ }).click();
   expect((await save(page)).wavs.map((w: any) => w.speakerId)).toEqual([a,b,null,null,a,null]);
+});
+
+test("dropping multiple WAVs assigns only unique matches", async ({ page }) => {
+  const [a, b] = await setup(page);
+  await expect(page.locator(".picker-choose:visible")).toBeEnabled();
+  await page.evaluate(files => {
+    const dataTransfer = new DataTransfer();
+    for (const name of files) dataTransfer.items.add(new File(["audio"], name));
+    document.body.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
+  }, names);
+  await expect(page.locator(".speaker-mode.automatic")).toHaveCount(3);
+  expect((await save(page)).wavs.map((w: any) => w.speakerId)).toEqual([a, b, null, null, a, null]);
 });

@@ -47,8 +47,9 @@ export function unassigned(wav: SharedProjectWav) {
 export async function inferSpeakers(
   project: NextProjectFile, snapshot: CatalogSnapshot | null, targets: readonly SharedProjectWav[],
 ) {
+  if (!snapshot) return { project, count: 0, failures: ["キャラ一覧を読み込めないため話者判定を見送りました。"] };
   const cast = new Set(project.characters.map(c => c.id));
-  const others = snapshot?.catalog.groups.filter(g => !cast.has(g.id)) ?? [];
+  const others = snapshot.catalog.groups.filter(g => !cast.has(g.id));
   const candidates = [...project.characters, ...others];
   const matches = new Map<string, string>();
   for (const wav of targets) {
@@ -60,18 +61,16 @@ export async function inferSpeakers(
   let next = project;
   const needed = new Set(matches.values());
   const failures: string[] = [];
-  if (snapshot) {
-    for (const group of others) {
-      if (!needed.has(group.id) || !group.draft?.collection.defaultId) continue;
-      try {
-        next = await addLibraryCharacter(next, snapshot, group.id);
-        cast.add(group.id);
-      } catch (error) {
-        failures.push(error instanceof Error ? error.message : String(error));
-      }
+  for (const group of others) {
+    if (!needed.has(group.id) || !group.draft?.collection.defaultId) continue;
+    try {
+      next = await addLibraryCharacter(next, snapshot, group.id);
+      cast.add(group.id);
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : String(error));
     }
-    assertCurrentLibrary(snapshot);
   }
+  assertCurrentLibrary(snapshot);
   let count = 0;
   const wavs = next.wavs.map(wav => {
     const id = matches.get(wav.id);
