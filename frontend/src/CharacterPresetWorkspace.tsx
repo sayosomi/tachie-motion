@@ -151,7 +151,16 @@ export default function CharacterPresetWorkspace(props: Props) {
       window.confirm("未確定のキャラ名を破棄して操作を続けますか？");
   }
 
-  useImperativeHandle(props.ref, () => ({ confirmLeave: confirmDiscardPendingName }));
+  useImperativeHandle(props.ref, () => ({
+    confirmLeave() {
+      if (!confirmDiscardPendingName()) return false;
+      // A first PSD opened directly also needs a stable ID for speaker assignment.
+      if (snapshot?.raw === null && !initial.pending && initial.draft?.collection.defaultId) {
+        return change(() => librarySnapshot());
+      }
+      return true;
+    },
+  }));
 
   function startForm(mode: "add" | "rename") {
     if (form === mode || !confirmDiscardPendingName()) return;

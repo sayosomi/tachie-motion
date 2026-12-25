@@ -1,5 +1,5 @@
 import { useState } from "react";
-import ProductionMatrix from "./ProductionMatrix";
+import ProductionMatrix, { type Speakers } from "./ProductionMatrix";
 import ProductionAudio from "./ProductionAudio";
 import {
   type CharacterWavAnimation, type NextProjectFile,
@@ -9,6 +9,7 @@ import { wavFilename } from "./utteranceItems";
 import { MAX_PRESET_CHANGE_POINTS } from "./presetChangePoints";
 
 type Props = {
+  speakers: Speakers;
   active: boolean;
   project: NextProjectFile;
   disabled: boolean;
@@ -27,7 +28,7 @@ function changeAnimation(
     }) };
 }
 
-export default function ProductionWavEditor({ active, project, disabled, onSelectWav, onEdit }: Props) {
+export default function ProductionWavEditor({ active, speakers, project, disabled, onSelectWav, onEdit }: Props) {
   const current = project.wavs.find((entry) => entry.id === project.selectedWavId);
   const [characterId, setCharacterId] = useState<string>();
   const focused = project.characters.find(c => c.id === characterId)
@@ -99,7 +100,7 @@ export default function ProductionWavEditor({ active, project, disabled, onSelec
         </label>)}
       </>}
     </details>
-    {!!project.wavs.length && <ProductionMatrix project={project} disabled={disabled}
+    {!!project.wavs.length && <ProductionMatrix speakers={speakers} project={project} disabled={disabled}
       characterId={focused?.id} onSelectWav={onSelectWav} onEdit={onEdit} onFocusCharacter={setCharacterId}
       onPreset={(wavId, id, presetId) => {
         const next = changeAnimation(project, id, wavId, old => ({ ...old, presetId }));

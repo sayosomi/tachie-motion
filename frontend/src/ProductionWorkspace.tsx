@@ -1,6 +1,6 @@
 import { validateOutputName } from "./nameTemplate";
 import { useRef, useState } from "react";
-import ProductionLibrary from "./ProductionLibrary";
+import ProductionLibrary, { useProductionLibrary } from "./ProductionLibrary";
 import { profileFromDraft, verifyProfile } from "./characterLibrary";
 import { CHARACTER_DRAFT_CATALOG_KEY, type CatalogSnapshot } from "./characterDraftCatalog";
 import NativeFilePicker from "./NativeFilePicker";
@@ -28,10 +28,16 @@ function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function withSpeaker(project: NextProjectFile, wavId: string, speakerId: string | null): NextProjectFile {
+  return { ...project, selectedWavId: wavId, wavs: project.wavs.map(wav =>
+    wav.id === wavId ? { ...wav, speakerId, speakerManual: true } : wav) };
+}
+
 export default function ProductionWorkspace({
   onProjectBusyChange, active,
 }: { active: boolean; onProjectBusyChange: (busy: boolean) => void }) {
   const [project, setProject] = useState<NextProjectFile>(initialProductionProject);
+  const library = useProductionLibrary(active, project.characters);
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
   // Successful JSON import starts a new project generation. A Finder reply
@@ -100,7 +106,7 @@ export default function ProductionWorkspace({
       checking = "";
       setProject(addProductionWavs(project, entries));
       setWavPath("");
-      setStatus(paths.length === 1 ? "WAVを登録しました。話者は「キャラなし」のままです。" :
+      setStatus(paths.length === 1 ? "WAVを登録しました。話者欄でキャラを選べます。" :
         `WAVを${paths.length}件登録しました。`);
       return true;
     } catch (failure) {
@@ -115,7 +121,15 @@ export default function ProductionWorkspace({
     }
   }
 
-  async function addRegistered(snapshot: CatalogSnapshot, ids: string[]) {
+  function assign(wavId: string, speakerId: string | null) {
+    if (speakerId && library.snapshot && library.available.some(group => group.id === speakerId)) {
+      void addRegistered(library.snapshot, [speakerId], wavId);
+    } else {
+      edit(withSpeaker(project, wavId, speakerId));
+    }
+  }
+
+  async function addRegistered(snapshot: CatalogSnapshot, ids: string[], wavId?: string) {
     if (!begin()) return;
     try {
       let next = project;
@@ -134,6 +148,7 @@ export default function ProductionWorkspace({
       if (localStorage.getItem(CHARACTER_DRAFT_CATALOG_KEY) !== snapshot.raw) {
         throw new Error("照合中にキャラ設定が更新されました。もう一度選択してください。");
       }
+      if (wavId) next = checkedProductionEdit(withSpeaker(next, wavId, ids[0]));
       setProject(next);
       setStatus(`${ids.length}人のキャラを追加しました。`);
     } catch (failure) {
@@ -200,7 +215,7 @@ export default function ProductionWorkspace({
 
     <section className="project-edit-section" aria-label="キャラクター設定">
       <h2>出演キャラ <small>{project.characters.length}</small></h2>
-      {active && <ProductionLibrary busy={busy} characters={project.characters} onAdd={addRegistered} />}
+      {active && <ProductionLibrary library={library} busy={busy} characters={project.characters} onAdd={addRegistered} />}
       {!!project.characters.length && <details className="cast">
         <summary>キャラ名・既定プリセット・登録の管理</summary>
       {project.characters.map((character) => <div key={character.id}
@@ -257,7 +272,7 @@ export default function ProductionWorkspace({
         onSelectedMany={paths => addWavs(paths, true)}
         onApply={() => { void addWavs([wavPath]); }} applyLabel="WAVを登録" />
     </section>
-    <ProductionWavEditor active={active} key={projectEpoch.current} project={project} disabled={busy}
+    <ProductionWavEditor speakers={{ available: library.available, assign }} active={active} key={projectEpoch.current} project={project} disabled={busy}
       onSelectWav={id => {
         // Focus can follow a wait field's blur in the same render batch.
         if (!locked.current) setProject(latest => latest.wavs.some(w => w.id === id)

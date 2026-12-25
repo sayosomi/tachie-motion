@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { CHARACTER_DRAFT_CATALOG_KEY, readCharacterDraftCatalog, type CatalogSnapshot } from "./characterDraftCatalog";
 import type { ProductionCharacter } from "./multiProjectFile";
 
 type Props = {
   busy: boolean;
   characters: ProductionCharacter[];
+  library: ReturnType<typeof useProductionLibrary>;
   onAdd: (snapshot: CatalogSnapshot, ids: string[]) => void;
 };
 
@@ -13,23 +14,30 @@ function read() {
   catch { return null; }
 }
 
-export default function ProductionLibrary({ busy, characters, onAdd }: Props) {
-  const [snapshot, setSnapshot] = useState(read);
-  const [choice, setChoice] = useState("");
-  useEffect(() => {
+export function useProductionLibrary(active: boolean, characters: ProductionCharacter[]) {
+  const [snapshot, setSnapshot] = useState<CatalogSnapshot | null>(null);
+  useLayoutEffect(() => {
+    if (!active) return;
+    setSnapshot(read());
     function refresh(event: StorageEvent) {
       if (!event.key || event.key === CHARACTER_DRAFT_CATALOG_KEY) setSnapshot(read());
     }
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
-  }, []);
-  if (!snapshot) return <p role="alert">登録済みキャラを読み込めません。キャラクター画面を確認してください。</p>;
-  const groups = snapshot.catalog.groups;
-  if (!groups.length) return <p className="hint">「キャラクター」でキャラを追加するか、全キャラ設定を読み込んでください。</p>;
+  }, [active]);
+  const groups = snapshot?.catalog.groups ?? [];
   const available = groups.filter(g => g.draft?.collection.defaultId && !characters.some(c => c.id === g.id));
+  return { snapshot, groups, available };
+}
+
+export default function ProductionLibrary({ busy, characters, library, onAdd }: Props) {
+  const [choice, setChoice] = useState("");
+  const { snapshot, groups, available } = library;
+  if (!snapshot) return <p role="alert">登録済みキャラを読み込めません。キャラクター画面を確認してください。</p>;
+  if (!groups.length) return <p className="hint">「キャラクター」でキャラを追加するか、全キャラ設定を読み込んでください。</p>;
   const selected = available.find(g => g.id === choice) ?? available[0];
   return <>
-    <small>追加時点の設定を使用します。以降の変更は同期されません。</small>
+    <small>話者欄からも追加できます。追加後の設定変更は同期されません。</small>
     <div className="input-row">
       <label>登録済みキャラ
         <select aria-label="登録済みキャラ" disabled={busy || !selected}

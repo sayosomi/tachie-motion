@@ -153,3 +153,57 @@ test("valid shuffled visibility rows retain PSD order across import, save and pr
   await page.getByRole("button", { name: "全員を追加" }).click();
   await expect(page.locator("[data-production-character]")).toHaveCount(2);
 });
+
+async function openSpeakerRows(page: Page) {
+  await page.route("**/api/wav", route => route.fulfill({ json: {
+    samples: 8000, sample_rate: 8000, duration_seconds: 1, source_identity: "1:2:3:4:5",
+  } }));
+  await page.route("**/api/wav-playback", route => route.fulfill({ status: 400, json: {} }));
+  await page.getByRole("navigation").getByText("制作").click();
+  await page.locator("#production-wav-path-advanced summary").click();
+  for (const name of ["one", "two"]) {
+    await page.locator("#production-wav-path").fill("/tmp/" + name + ".wav");
+    await page.getByRole("button", { name: "WAVを登録", exact: true }).click();
+    await expect(page.getByRole("button", { name: "WAVを登録", exact: true })).toBeDisabled();
+    await expect(page.locator("#production-wav-path")).toHaveValue("");
+  }
+  return page.getByRole("combobox", { name: /^話者:/ });
+}
+
+test("speaker assignment adds only the chosen library character and preserves unassigned rows", async ({ page }) => {
+  const { characters } = await configure(page);
+  const speakers = await openSpeakerRows(page);
+  await expect(speakers.first().locator("option")).toHaveText(["キャラなし", "あんこ", "ぼぶ"]);
+  await expect(page.locator("[data-production-character]")).toHaveCount(0);
+  await speakers.first().selectOption({ label: "ぼぶ" });
+  await expect(speakers.first()).toHaveValue(characters[1].id);
+  await expect(speakers.last()).toHaveValue("");
+  await expect(page.locator("[data-production-character]")).toHaveCount(1);
+  await expect(speakers.last().locator("option")).toHaveText(["キャラなし", "ぼぶ", "あんこ"]);
+  await page.getByRole("button", { name: "制作JSONを保存" }).click();
+  await expect(page.getByText("複数キャラ制作プロジェクトを保存しました", { exact: false })).toBeVisible();
+  const saved = await page.evaluate(() => JSON.parse((window as any).writes.at(-1)));
+  expect(saved.characters[0].animations.map((a: any) => a.wavId)).toEqual(saved.wavs.map((w: any) => w.id));
+  expect(saved.wavs.map((w: any) => [w.speakerId, w.speakerManual])).toEqual([[characters[1].id,true],[null,false]]);
+  await page.route("**/api/psd", route => route.fulfill({ status: 400, json: {} }));
+  await speakers.first().selectOption({ label: "あんこ" });
+  await expect(page.getByRole("alert")).toContainText("元PSD");
+  await expect(speakers.first()).toHaveValue(characters[1].id);
+  await expect(page.locator("[data-production-character]")).toHaveCount(1);
+});
+
+test("a first PSD opened without a character name is available as a speaker without saving JSON", async ({ page }) => {
+  await mocks(page);
+  await page.goto("/");
+  await loadPsd(page, aPath);
+  await expect(page.locator("[data-preset-id]")).toHaveCount(1);
+  const speakers = await openSpeakerRows(page);
+  await speakers.first().selectOption({ label: "立ち絵" });
+  const first = (await catalog(page)).groups[0];
+  await expect(speakers.first()).toHaveValue(first.id);
+  await page.getByRole("navigation").getByText("キャラクター").click();
+  await expect(page.locator("[data-preset-id]")).toHaveCount(1);
+  await page.getByRole("navigation").getByText("制作").click();
+  await expect(speakers.first().locator("option")).toHaveText(["キャラなし", "立ち絵"]);
+  await expect(speakers.first()).toHaveValue(first.id);
+});

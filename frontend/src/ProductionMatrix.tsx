@@ -2,7 +2,13 @@ import { reorderProjectWavs, resolveWaitSeconds, type NextProjectFile } from "./
 import { removeProductionWav } from "./multiProjectEditing";
 import { wavFilename } from "./utteranceItems";
 
+export type Speakers = {
+  available: readonly { id: string; name: string }[];
+  assign: (wavId: string, speakerId: string | null) => void;
+};
+
 type Props = {
+  speakers: Speakers;
   project: NextProjectFile;
   disabled: boolean;
   characterId?: string;
@@ -13,7 +19,7 @@ type Props = {
 };
 
 export default function ProductionMatrix({
-  project, disabled, characterId, onSelectWav, onEdit, onFocusCharacter, onPreset,
+  project, speakers, disabled, characterId, onSelectWav, onEdit, onFocusCharacter, onPreset,
 }: Props) {
   const animations = new Map(project.characters.map(character => [
     character.id, new Map(character.animations.map(a => [a.wavId, a])),
@@ -23,12 +29,6 @@ export default function ProductionMatrix({
     NextProjectFile["wavs"][number]) {
     return onEdit({ ...project, wavs: project.wavs.map((wav) =>
       wav.id === wavId ? update(wav) : wav) });
-  }
-
-  function setSpeaker(wavId: string, speakerId: string | null) {
-    // A listener's effective none never destroys its saved manual choice.
-    onEdit({ ...project, selectedWavId: wavId, wavs: project.wavs.map((wav) =>
-      wav.id === wavId ? { ...wav, speakerId, speakerManual: true } : wav) });
   }
 
   function setWait(wavId: string, waitAfter: boolean) {
@@ -63,11 +63,16 @@ export default function ProductionMatrix({
         <td>
             <select aria-label={"話者: " + wav.id} value={wav.speakerId ?? ""}
               disabled={disabled}
-              onChange={(event) => setSpeaker(wav.id, event.target.value || null)}>
+              onChange={(event) => speakers.assign(wav.id, event.target.value || null)}>
               <option value="">キャラなし</option>
               {project.characters.map((character) =>
                 <option key={character.id} value={character.id}>{character.name}</option>)}
+              {!!speakers.available.length && <optgroup label="登録済み・選ぶと出演に追加">
+                {speakers.available.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </optgroup>}
             </select>
+            {!project.characters.length && !speakers.available.length &&
+              <small>キャラクター画面でPSDと既定プリセットを設定してください</small>}
         </td>
         {project.characters.map(character => {
           const animation = animations.get(character.id)?.get(wav.id);
