@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import NativeFilePicker from "./NativeFilePicker";
 import { serializeNextProjectFile, type NextProjectFile } from "./multiProjectFile";
 
@@ -17,6 +17,7 @@ export default function ProductionExport({ project, disabled, begin, finish }: P
   const [actorId, setActorId] = useState("");
   const [reuse, setReuse] = useState(true);
   const actor = project.characters.find(c => c.id === actorId);
+  useEffect(() => { if (!actor && actorId) setActorId(""); }, [actor, actorId]);
   const count = (actor ? 1 : project.characters.length) * project.wavs.length;
   async function render() {
     if (!begin()) return;

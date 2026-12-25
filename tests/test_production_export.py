@@ -227,6 +227,8 @@ class ProductionTests(unittest.TestCase):
             otio.write_bytes(initial + b" invalid")
             self.assertEqual(export_production(project, root)["rendered"], 5)
             self.assertEqual(export_production(project, root)["rendered"], 0)
+            project["characters"][1]["profile"]["collection"]["items"][0]["openMouth"] = {"opened": [], "closed": []}
+            self.assertEqual(export_production(project, root)["rendered"], 0)
             damaged = next(Path(second["otio"]).parent.glob("0001*.mov"))
             damaged.write_bytes(b"changed")
             self.assertEqual(export_production(project, root)["rendered"], 1)
@@ -235,4 +237,7 @@ class ProductionTests(unittest.TestCase):
             self.assertEqual(export_production(project, root)["rendered"], 2)
             project["characters"][0]["profile"]["collection"]["blinkTiming"]["phaseMs"] = 350
             self.assertEqual(export_production(project, root)["rendered"], 5)
-            self.assertEqual(export_production(project, root, reuse=False)["rendered"], 10)
+            forced = export_production(project, root, reuse=False)
+            self.assertEqual(forced["rendered"], 10)
+            next(Path(forced["otio"]).parent.glob("0002*.mov")).write_bytes(b"changed")
+            self.assertEqual(export_production(project, root)["rendered"], 0)

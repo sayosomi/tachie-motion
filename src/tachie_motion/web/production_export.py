@@ -51,9 +51,9 @@ def _pose(preset, mode, collection, fps):
     if mode in ("open", "aiueo") and not preset.get(
             "openMouth" if mode == "open" else "aiueoMouth"):
         raise ValueError(f"「{preset['name']}」の{mode}口形が未設定です。口形を設定するか口パクを「なし」にしてください。")
-    return dict(layers=preset["base"], mouth=preset.get("openMouth"),
-                aiueo_mouth=preset.get("aiueoMouth"), mode=mode,
-                blink_enabled=preset["blinkEnabled"], eyes=preset.get("eyes"),
+    return dict(layers=preset["base"], mouth=preset.get("openMouth") if mode == "open" else None,
+                aiueo_mouth=preset.get("aiueoMouth") if mode == "aiueo" else None, mode=mode,
+                blink_enabled=preset["blinkEnabled"], eyes=preset.get("eyes") if preset["blinkEnabled"] else None,
                 blink_timing=timing)
 
 
@@ -83,7 +83,12 @@ def _movie(row, animation, speaker, collection, presets, source, fps, divisor, n
         otio=None, include_audio=speaker, scale_divisor=divisor, timeline_changes=changes,
         mouth_groups=groups.get("mouth"), eye_groups=groups.get("eyes"),
         lab_source_identity=lab_id, **initial)
-    recipe = dict(kind="speech", actor=actor, row=row["id"], settings=payload,
+    settings = dict(payload)
+    if mode == "none":
+        settings["mouth_groups"] = None
+    if not any(p["blink_enabled"] for p in [initial, *changes]):
+        settings["eye_groups"] = None
+    recipe = dict(kind="speech", actor=actor, row=row["id"], settings=settings,
                   psd=history.source(payload["psd_path"]), wav=history.source(payload["wav"]),
                   lab=history.source(payload["wav"].with_suffix(".lab")) if lab_id else None)
 
@@ -173,10 +178,9 @@ def _render(project, stage, destination, title, character_id, reuse):
                         else overrides.get(key, {}).get("presetId"))
             preset_id = default_id if override is None else override
             pose = _pose(presets[preset_id], "none", collection, fps)
-            pose["mouth"] = pose["aiueo_mouth"] = None
             recipe = dict(kind="wait", actor=character["id"], preset=preset_id,
                           psd=history.source(psd), source=psd, pose=pose, frames=frames,
-                          groups=groups if pose["blink_enabled"] else {}, fps=fps, divisor=divisor)
+                          eyes=groups.get("eyes") if pose["blink_enabled"] else None, fps=fps, divisor=divisor)
             clips.append(history.materialize(
                 f"wait_{n:02}_{j:04}.mov", recipe,
                 lambda path: render_wait(path, psd, source["fingerprint"], pose, groups,

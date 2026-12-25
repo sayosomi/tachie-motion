@@ -52,8 +52,8 @@ class ProductionHistory:
         for _, path in sorted(paths, reverse=True):
             try:
                 for recipe, record in _read(path).items():
-                    self.candidates.setdefault(recipe, record)
-            except (OSError, ValueError, AttributeError, RecursionError):
+                    self.candidates.setdefault(recipe, {}).setdefault(record["path"], record)
+            except (OSError, ValueError, AttributeError, RecursionError, TypeError, KeyError):
                 continue
 
     def source(self, path):
@@ -67,8 +67,7 @@ class ProductionHistory:
         key = hashlib.sha256(data.encode()).hexdigest()
         if key in self.records:
             return self.records[key][0]
-        previous = self.candidates.get(key)
-        if previous:
+        for previous in self.candidates.get(key, {}).values():
             path = Path(previous["path"])
             try:
                 if (path.parent.parent == self.destination.parent and not path.parent.is_symlink()
