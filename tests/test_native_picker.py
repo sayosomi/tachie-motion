@@ -1,6 +1,7 @@
 """Native Finder picker safety and parsing, using synthetic data only."""
 
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -444,6 +445,38 @@ class FinderDropTests(unittest.TestCase):
                 json=data).json()["path"], str(path))
             self.assertEqual(self.client.post("/drop", headers=self.headers,
                 json=dict(data, kind="wav")).status_code, 400)
+
+    @unittest.skipUnless(sys.platform == "darwin", "AppKit is macOS only")
+    def test_mac_file_urls_on_isolated_pasteboard(self):
+        import json
+        from tachie_motion.web import finder_drop
+        one, a = self.make("音 #1.wav")
+        two, b = self.make("e\u0301 %.wav")
+        # Use a private board, never the user's clipboard or active drag.
+        script = """ObjC.import('AppKit')
+const board = $.NSPasteboard.pasteboardWithUniqueName
+const urls = $.NSMutableArray.alloc.init
+for (const path of PATHS) urls.addObject($.NSURL.fileURLWithPath(path))
+board.writeObjects(urls)
+ObjC.unwrap(board.name)""".replace("PATHS", json.dumps([str(one), str(two)]))
+
+        def run(code):
+            return subprocess.check_output(
+                ["/usr/bin/osascript", "-l", "JavaScript", "-e", code], text=True, timeout=5,
+            ).strip()
+
+        name = run(script)
+        self.assertTrue(name)
+        try:
+            source = finder_drop._READ_PATHS.replace("$.NSPasteboardNameDrag", json.dumps(name))
+            self.assertNotIn("NSPasteboardNameDrag", source)
+            with patch.object(finder_drop, "_READ_PATHS", source):
+                response = self.client.post("/drop", headers=self.headers,
+                    json={"kind": "wav", "files": [b, a]})
+                self.assertEqual(response.json()["paths"], [str(two), str(one)])
+        finally:
+            run("ObjC.import('AppKit'); $.NSPasteboard.pasteboardWithName(" +
+                json.dumps(name) + ").releaseGlobally")
 
     def test_same_name_size_and_timestamp_in_two_folders_is_ambiguous(self):
         (self.folder / "other").mkdir()

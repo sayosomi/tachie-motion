@@ -279,7 +279,7 @@ Use self-authored / permission-cleared synthetic test PSD and WAV in CI. Do not 
 ## Issue #20 Mac専用Finderファイル選択（PR #39）
 
 - Mac通常操作: `scripts/run_mac_web.py` は前面で現在のWeb版をビルドし、localhost:8765（本体）/127.0.0.1:8766（Finder専用）の両方の健全性が取れてからのみREADY。両方ともCtrl+Cで終了、既存の占有ポートを変更しない。Tailscale Serve/Voiceger 443番は不変。
-- 専用APIの操作は `GET /health`（副作用なし）と `POST /pick`（psd、wav、output_dir固定）に限定。要求はexact Host/Origin、ローカル接続元、JSON Content-Typeと非単純カスタムヘッダーを検証。未承認・遠隔・CSRF・不正kind・同時要求のときFinderを開かない。通常Web 8765にOSダイアログ操作を生やさない。
+- 専用APIの操作は `GET /health`（副作用なし）、`POST /pick`（psd、wav、output_dir固定）、`POST /drop`（psd、wav）に限定。要求はexact Host/Origin、ローカル接続元、JSON Content-Typeと非単純カスタムヘッダーを検証。未承認・遠隔・CSRF・不正kind・同時要求のときFinderを開かない。通常Web 8765にOSダイアログ操作を生やさない。
 - AppleScriptの成功/キャンセル/失敗・実在しないファイル/誤拡張子/権限エラー・Unicode結合文字と空白/出力フォルダをモック+Mac実機で確認。原本を変更せず、キャンセルしても既存プリセット編集状態を失わない。
 - PlaywrightでFinder選択→PSD自動読込、WAV自動解析、出力フォルダ選択、直接パス入力の補助機能、Tailscale/通常サーバー時の選択不可表示を確認。Finder操作テストのMac実環境は別ゲート。
 - 本SliceでFinderドラッグ＆ドロップ・Windows対応・macOS以外のファイラー実装はPASS扱いしない。ブラウザのFileオブジェクト経由でPSD/WAVを勝手にアップロードしない。

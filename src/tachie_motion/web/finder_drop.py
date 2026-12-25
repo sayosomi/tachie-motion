@@ -34,7 +34,8 @@ function readPaths(board) {
         const value = ObjC.unwrap(items.objectAtIndex(i).stringForType('public.file-url'))
         if (!value) return []
         const url = $.NSURL.URLWithString(value)
-        if (!url.isFileURL || ObjC.unwrap(url.host)) return []
+        const host = ObjC.unwrap(url.host)
+        if (!url.isFileURL || (host && host !== "localhost")) return []
         paths.push(ObjC.unwrap(url.path))
     }
     return paths

@@ -77,6 +77,7 @@ export default function PresetWorkspace({ characterName, draftStore, characterId
   const [checkingRecovery, setCheckingRecovery] = useState(true);
   const savedRecovery = useRef<PresetDraft | null>(null);
   const editVersion = useRef(0);
+  const pickerVersion = useRef(0);
   // An old legacy editor can finish loading after a different editor has
   // saved to the same key. Invalidate it synchronously on unmount.
   const mounted = useRef(false);
@@ -429,7 +430,17 @@ export default function PresetWorkspace({ characterName, draftStore, characterId
       <NativeFilePicker id="preset-psd-path" kind="psd" acceptDrop label="立ち絵PSD"
         value={psdPath} disabled={busy || checkingRecovery}
         onChange={changePsdPath}
-        onSelected={(path) => loadPsd(false, path)}
+        onPickStart={() => {
+          pickerVersion.current = editVersion.current;
+          return true;
+        }}
+        onSelected={(path) => {
+          if (pickerVersion.current !== editVersion.current) {
+            setError("PSDの選択中にプリセットが変更されました。編集内容を保持し、読み込みを中止しました。");
+            return false;
+          }
+          return loadPsd(false, path);
+        }}
         onApply={() => { void loadPsd(); }} applyLabel={busy ? "読み込み中…" : "読み込む"} />
       {psd && <p className="meta">キャンバス {psd.width} × {psd.height} px ／ レイヤー {psd.layers.length}件</p>}
       {psd && psdPath !== loadedPath && <p className="hint warning">新しいPSDパスを入力中です。読み込むまでは現在のプリセットを保持します。</p>}
