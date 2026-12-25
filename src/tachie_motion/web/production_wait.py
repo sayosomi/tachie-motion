@@ -11,7 +11,7 @@ from .eye_renderer import render_blink_states, validate_closed_eye
 from .preset_utterance import validated_snapshot
 
 
-def render_wait(path, psd_path, fingerprint, pose, groups, frames, fps, divisor):
+def render_wait(path, psd_path, fingerprint, pose, groups, frames, fps, divisor, progress=None):
     psd, base = validated_snapshot(psd_path, fingerprint, pose["layers"])
     validate_psdtool_state(tuple(walk_layers(psd)), base, "待機")
     with TemporaryDirectory(dir=path.parent) as tmp:
@@ -27,4 +27,5 @@ def render_wait(path, psd_path, fingerprint, pose, groups, frames, fps, divisor)
             indices = (0,) * frames
         for image in images:
             scale_crop(image, divisor)
-        encode_prores_sequence(images, indices, path, fps=fps)
+        encode_prores_sequence(images, indices, path, fps=fps,
+                               on_frame=progress.frame if progress else None)

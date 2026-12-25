@@ -169,3 +169,6 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 .production-export summary { color:var(--iris); cursor:pointer; font-weight:700 }
 .production-export .native-file-picker { margin:10px 0 }
 .production-export [role=status] { color:var(--foam); user-select:all }
+.production-progress { display:grid; grid-template-columns:4ch 1fr; align-items:center; gap:8px 16px; margin:14px 0; color:var(--foam); font-variant-numeric:tabular-nums }
+.production-progress progress { width:100%; height:12px; accent-color:var(--foam) }
+.production-progress span { grid-column:1/-1 }

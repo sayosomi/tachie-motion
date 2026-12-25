@@ -462,11 +462,37 @@ test("production exports current WAV order to a separately selected directory", 
   await page.locator("#production-output").fill("/tmp");
   await page.getByRole("button", { name: "全員分を書き出す" }).click();
   await expect(page.locator(".production-export [role=status]")).toContainText("/tmp/new/project.otio");
-  expect(submitted).toEqual({ project: before, output_dir: "/tmp", character_id: null, reuse: true });
+  expect(submitted).toEqual({ project: before, output_dir: "/tmp", progress_id: expect.any(String), character_id: null, reuse: true });
   await expect(page.locator(".production-export [role=status]")).toContainText("OTIOのみ更新");
   await page.getByLabel("書き出すキャラ").selectOption("a");
   await page.getByLabel("変更分だけ生成").uncheck();
   await page.getByRole("button", { name: "あんこを書き出す" }).click();
-  await expect.poll(() => submitted).toEqual({ project: before, output_dir: "/tmp", character_id: "a", reuse: false });
+  await expect.poll(() => submitted).toEqual({ project: before, output_dir: "/tmp", progress_id: expect.any(String), character_id: "a", reuse: false });
   expect(await save(page)).toEqual(before);
+});
+
+test("production shows live progress until publication completes", async ({ page }) => {
+  await setup(page);
+  await start(page);
+  await addCharacter(page, firstPsd, "a", "あんこ");
+  await addWav(page);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/production/export", async route => {
+    await gate;
+    await route.fulfill({ json: { otio: "/tmp/project/project.otio", rendered: 1, reused: 2 } });
+  });
+  await page.route("**/api/export-progress/*", route => route.fulfill({ json: {
+    percent: 56, stage: "2/3　あんこ · WAV 1/1　映像", frames: 15, frame_total: 30,
+  } }));
+  await page.locator(".production-export > summary").click();
+  await page.locator("#production-output-advanced summary").click();
+  await page.locator("#production-output").fill("/tmp");
+  await page.getByRole("button", { name: "全員分を書き出す" }).click();
+  try {
+    await expect(page.getByRole("progressbar")).toHaveAttribute("value", "56");
+    await expect(page.locator(".production-progress")).toContainText("15 / 30 フレーム");
+  } finally { release(); }
+  await expect(page.locator(".production-export [role=status]")).toContainText("100%");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
 });

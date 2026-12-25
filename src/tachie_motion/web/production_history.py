@@ -1,11 +1,11 @@
-"""Verified v5 MOV references across immutable export folders."""
+"""Verified v5 MOV references in a stable project folder."""
 import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import stat
 
+from .production_publish import ProductionPublication
 from .selective_attestation import authenticated_timeline, sign_timeline
 from .selective_recipe import digest_regular_file
 
@@ -22,12 +22,12 @@ def _read(path):
         data = stream.read(info.st_size)
     doc = json.loads(data)
     if authenticated_timeline(doc):
-        return doc["metadata"].get(_HISTORY, {})
+        return doc
     return {}
 
 
 class ProductionHistory:
-    def __init__(self, stage, destination, title, reuse):
+    def __init__(self, stage, destination, title, reuse, actor, progress):
         self.stage = stage
         self.destination = destination
         self.records = {}
@@ -35,26 +35,10 @@ class ProductionHistory:
         self.sources = {}
         self.checked = {}
         self.reused = 0
-        if not reuse:
-            return
-        folder = destination.parent
-        pattern = re.compile(re.escape(title) + r"_[0-9a-f]{10}")
-        paths = []
-        for directory in folder.iterdir():
-            if not pattern.fullmatch(directory.name) or directory.is_symlink():
-                continue
-            path = directory / (title + ".otio")
-            try:
-                if stat.S_ISREG(path.lstat().st_mode):
-                    paths.append((path.lstat().st_mtime_ns, path))
-            except OSError:
-                continue
-        for _, path in sorted(paths, reverse=True):
-            try:
-                for recipe, record in _read(path).items():
-                    self.candidates.setdefault(recipe, {}).setdefault(record["path"], record)
-            except (OSError, ValueError, AttributeError, RecursionError, TypeError, KeyError):
-                continue
+        self.publication = ProductionPublication(destination, title, actor, _read)
+        self.progress = progress
+        if reuse:
+            self.candidates = self.publication.candidates
 
     def source(self, path):
         path = Path(path)
@@ -62,7 +46,8 @@ class ProductionHistory:
             self.sources[path] = digest_regular_file(path)
         return self.sources[path].sha256
 
-    def materialize(self, name, recipe, render):
+    def materialize(self, name, recipe, render, slot):
+        slot = hashlib.sha256(json.dumps(slot).encode()).hexdigest()
         data = json.dumps([_REVISION, recipe], sort_keys=True, default=str, allow_nan=False)
         key = hashlib.sha256(data.encode()).hexdigest()
         if key in self.records:
@@ -70,25 +55,28 @@ class ProductionHistory:
         for previous in self.candidates.get(key, {}).values():
             path = Path(previous["path"])
             try:
-                if (path.parent.parent == self.destination.parent and not path.parent.is_symlink()
+                if (path.name not in self.publication.original and path.parent == self.destination and not path.parent.is_symlink()
                         and path.suffix == ".mov" and path.resolve(strict=True) == path):
                     digest = digest_regular_file(path)
                     if digest.sha256 == previous["sha256"]:
                         self.checked[path] = digest
-                        self.records[key] = (path, previous)
+                        self.publication.protected.add(path)
+                        self.records[key] = (path, dict(previous, slot=slot))
                         self.reused += 1
                         return path
             except (OSError, ValueError):
                 pass
+        name = self.publication.allocate(name, slot)
         path = self.stage / name
         render(path)
         digest = digest_regular_file(path)
         self.checked[path] = digest
-        self.records[key] = (path, dict(path=str(self.destination / name), sha256=digest.sha256))
+        self.records[key] = (path, dict(slot=slot, path=str(self.destination / name), sha256=digest.sha256))
         return path
 
     def attach(self, doc):
         doc["metadata"][_HISTORY] = {key: record for key, (_, record) in self.records.items()}
+        doc["metadata"]["tachie_scope"] = self.publication.scope
         sign_timeline(doc)
 
     def verify(self):

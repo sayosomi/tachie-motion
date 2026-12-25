@@ -129,7 +129,7 @@ class ProductionTests(unittest.TestCase):
             project["wavs"].reverse()
             reordered = export_production(project, root)
             self.assertEqual((reordered["rendered"], reordered["reused"]), (0, 10))
-            self.assertEqual(list(Path(reordered["otio"]).parent.iterdir()), [Path(reordered["otio"])])
+            self.assertEqual(reordered["otio"], result["otio"])
             self.assertEqual(original, {p: p.stat().st_mtime_ns for p in original})
             solo = export_production(project, root, "foam")
             self.assertEqual(solo["rendered"], 0)
@@ -229,7 +229,7 @@ class ProductionTests(unittest.TestCase):
             self.assertEqual(export_production(project, root)["rendered"], 0)
             project["characters"][1]["profile"]["collection"]["items"][0]["openMouth"] = {"opened": [], "closed": []}
             self.assertEqual(export_production(project, root)["rendered"], 0)
-            damaged = next(Path(second["otio"]).parent.glob("0001*.mov"))
+            damaged = next(Path(second["otio"]).parent.glob("0001*foam*.mov"))
             damaged.write_bytes(b"changed")
             self.assertEqual(export_production(project, root)["rendered"], 1)
             self.assertEqual(damaged.read_bytes(), b"changed")
@@ -239,5 +239,62 @@ class ProductionTests(unittest.TestCase):
             self.assertEqual(export_production(project, root)["rendered"], 5)
             forced = export_production(project, root, reuse=False)
             self.assertEqual(forced["rendered"], 10)
-            next(Path(forced["otio"]).parent.glob("0002*.mov")).write_bytes(b"changed")
-            self.assertEqual(export_production(project, root)["rendered"], 0)
+            self.assertEqual(first["otio"], str(otio))
+            self.assertNotEqual(first["otio"], forced["otio"])
+            self.assertEqual(otio.read_bytes(), initial + b" invalid")
+            with self.assertRaisesRegex(ValueError, "上書き"):
+                export_production(project, root, "rose")
+
+    def test_stable_update_rollback_and_progress(self):
+        import os
+        from unittest.mock import patch
+        from tachie_motion.web.export_progress import ExportProgress
+        from tachie_motion.web.production_progress import ProductionProgress
+
+        events = []
+        token = "production-current-test"
+        registry = ExportProgress()
+        registry.start(token, "single")
+        monitor = ProductionProgress(registry, token)
+
+        def fake_render(**options):
+            if options["progress"]:
+                monitor.update(token, "映像", 50, 15, 30)
+                events.append(registry.snapshot(token))
+            options["mov"].write_bytes(str(options["include_audio"]).encode())
+            samples = describe_wav(str(options["wav"]))["samples"]
+            return dict(sample_count=samples, sample_rate=48000, frames=(samples+1599)//1600)
+
+        def fake_wait(path, *args):
+            path.write_bytes(b"hold")
+
+        link = os.link
+        def fail_commit(src, dst):
+            if Path(src).suffix == ".otio" and Path(dst).suffix == ".otio":
+                raise OSError("test commit failure")
+            return link(src, dst)
+
+        with tempfile.TemporaryDirectory() as root, \
+             patch("tachie_motion.web.production_export.export_preset_utterance", fake_render), \
+             patch("tachie_motion.web.production_export.render_wait", fake_wait):
+            project = fixture(Path(root))
+            result = export_production(project, root, progress=monitor)
+            self.assertEqual(registry.snapshot(token)["status"], "finalizing")
+            self.assertEqual(events[-1]["frames"], 15)
+            self.assertIn("foam", events[-1]["stage"])
+            self.assertLess(events[0]["percent"], events[-1]["percent"])
+            folder = Path(result["otio"]).parent
+            self.assertEqual(folder, Path(root).resolve() / "TachieCheck")
+            foreign = folder / "notes.txt"
+            foreign.write_bytes(b"keep")
+            before = {p: p.read_bytes() for p in folder.iterdir()}
+            project["wavs"][0]["speakerId"] = None
+            with patch("tachie_motion.web.batch_publish.os.link", fail_commit):
+                with self.assertRaisesRegex(OSError, "test commit failure"):
+                    export_production(project, root)
+            self.assertEqual(before, {p: p.read_bytes() for p in folder.iterdir()})
+            updated = export_production(project, root)
+            self.assertEqual(updated["rendered"], 1)
+            self.assertEqual(set(before), set(folder.iterdir()))
+            self.assertEqual(len([p for p in before if before[p] != p.read_bytes()]), 2)
+            self.assertEqual(foreign.read_bytes(), b"keep")

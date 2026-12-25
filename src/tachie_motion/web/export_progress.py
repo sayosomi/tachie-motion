@@ -209,7 +209,7 @@ class ExportProgress:
             job.frames = job.frame_total = 0
 
     def update(self, token: str, stage: str, item_percent: int,
-               frames: int = 0, frame_total: int = 0) -> None:
+               frames: int = 0, frame_total: int = 0, *, reset_frames: bool = False) -> None:
         with self._lock:
             job = self._current(token)
             if job.cancel.is_set():
@@ -224,7 +224,7 @@ class ExportProgress:
             job.stage = stage
             # Keep the last measured count while switching to PCM/OTIO steps.
             # A new batch item explicitly resets this in item().
-            if frame_total:
+            if frame_total or reset_frames:
                 job.frames = frames
                 job.frame_total = frame_total
 

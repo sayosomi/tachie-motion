@@ -1,13 +1,14 @@
-"""Render a complete v5 project into one new, exclusively published directory."""
+"""Render a complete v5 project into a stable, transactionally updated directory."""
 from fractions import Fraction
 from pathlib import Path
 import re
 import tempfile
-from uuid import uuid4
+from .batch_publish import STAGE_PREFIX
 
 from tachie_motion.timeline.otio_json import write_otio
 from tachie_motion.timeline.production import production_timeline
 from tachie_motion.timeline.still_timing import wait_frames
+from .selective_recipe import digest_regular_file
 from .production_history import ProductionHistory
 from .production_wait import render_wait
 from .atomic_rename import rename_noreplace
@@ -93,13 +94,15 @@ def _movie(row, animation, speaker, collection, presets, source, fps, divisor, n
                   lab=history.source(payload["wav"].with_suffix(".lab")) if lab_id else None)
 
     def render(path):
-        result = export_preset_utterance(mov=path, **payload)
+        progress = history.progress
+        result = export_preset_utterance(mov=path, **payload,
+                                         progress=(progress, progress.token) if progress else None)
         samples, rate = row["wav"]["samples"], row["wav"]["sample_rate"]
         if (result.get("warning") or result["sample_count"] != samples or
                 result["sample_rate"] != rate or result["frames"] != (samples * fps + rate - 1) // rate):
             raise ValueError(result.get("warning") or "WAVと映像の長さが一致しません")
 
-    return history.materialize(name, recipe, render)
+    return history.materialize(name, recipe, render, ["speech", actor, row["id"]])
 
 
 def _check_sources(rows, cast, labs):
@@ -132,7 +135,7 @@ def _validate_references(character, rows, opening, presets):
             raise ValueError("出演キャラにない表情が指定されています")
 
 
-def _render(project, stage, destination, title, character_id, reuse):
+def _render(project, stage, destination, title, character_id, reuse, progress, fresh):
     fps = project["fps"]
     if type(fps) is not int or fps not in (24, 30, 60):
         raise ValueError("FPSが不正です")
@@ -145,7 +148,7 @@ def _render(project, stage, destination, title, character_id, reuse):
         if character_id not in actors:
             raise ValueError("出演キャラを選択してください")
         cast = [actors[character_id]]
-    history = ProductionHistory(stage, destination, title, reuse)
+    history = ProductionHistory(stage, destination, title, reuse, character_id, progress)
     default = project["waitSeconds"]
     waits = {}
     opening = project["openingWait"]
@@ -157,6 +160,8 @@ def _render(project, stage, destination, title, character_id, reuse):
         if row["waitAfter"]:
             waits[row["id"]] = (_frames(row["waitSecondsOverride"] or default, fps), [])
     waits = {k: pair for k, pair in waits.items() if pair[0]}
+    if progress:
+        progress.total = len(cast) * (len(rows) + len(waits))
     movies, labs = {}, {}
     original = _check_sources(rows, cast, labs)
     for n, character in enumerate(cast, 1):
@@ -173,19 +178,31 @@ def _render(project, stage, destination, title, character_id, reuse):
             raise ValueError("既定の表情がありません")
         groups = collection.get("motionGroups", {})
         psd = local_file(source["path"], ".psd")
-        for j, (key, (frames, clips)) in enumerate(waits.items(), 1):
+        wait_slots = {}
+        for key, (frames, _) in waits.items():
             override = (character["openingWaitPresetId"] if key is None
                         else overrides.get(key, {}).get("presetId"))
             preset_id = default_id if override is None else override
+            wait_slots.setdefault((frames, preset_id), []).append(key)
+        for j, ((frames, preset_id), keys) in enumerate(wait_slots.items(), 1):
+            if progress:
+                progress.item(f"{character['name']} · 待機 {j}")
             pose = _pose(presets[preset_id], "none", collection, fps)
             recipe = dict(kind="wait", actor=character["id"], preset=preset_id,
                           psd=history.source(psd), source=psd, pose=pose, frames=frames,
                           eyes=groups.get("eyes") if pose["blink_enabled"] else None, fps=fps, divisor=divisor)
-            clips.append(history.materialize(
+            movie = history.materialize(
                 f"wait_{n:02}_{j:04}.mov", recipe,
                 lambda path: render_wait(path, psd, source["fingerprint"], pose, groups,
-                                         frames, fps, divisor)))
+                                         frames, fps, divisor, progress),
+                ["wait", character["id"], sorted(keys, key=lambda k: k or "")])
+            for key in keys:
+                waits[key][1].append(movie)
+            if progress:
+                progress.index += len(keys) - 1
         for i, row in enumerate(rows, 1):
+            if progress:
+                progress.item(f"{character['name']} · WAV {i}/{len(rows)}")
             stem = re.sub(r'[/\\:*?"<>|\x00-\x1f]', "_", Path(row["wavPath"]).stem)
             stem = stem[:24].rstrip(" .") or "WAV"
             name = validate_media_basename(f"{i:04}_{n:02}_{character['name'][:18]}_{stem}")
@@ -196,19 +213,30 @@ def _render(project, stage, destination, title, character_id, reuse):
             except (ValueError, KeyError, RuntimeError) as exc:
                 raise ValueError(f"{character['name']}・{i}件目のWAV　{exc}") from exc
             movies[character["id"], row["id"]] = movie
+    if progress:
+        progress.registry.update(progress.token, "OTIOと素材を検証中", 94, reset_frames=True)
     doc = production_timeline(title, fps, cast, rows, movies, waits, destination, stage,
                               include_unassigned=character_id is None)
     history.attach(doc)
-    write_otio(doc, stage / (title + ".otio"))
+    target = history.publication.target
+    write_otio(doc, stage / target.name)
+    history.checked[stage / target.name] = digest_regular_file(stage / target.name)
     if original != _check_sources(rows, cast, labs):
         raise ValueError("書き出し中にPSDが差し替えられました")
     history.verify()
-    return {"otio": str(destination / (title + ".otio")), "movies": len(movies),
+    if progress:
+        progress.registry.finalizing(progress.token, "MOVとOTIOを保存中")
+    warning = None
+    if fresh:
+        rename_noreplace(stage, destination)
+    else:
+        warning = history.publication.publish(stage, history.checked)
+    return {"otio": str(target), "movies": len(movies), "warning": warning,
             "waits": len(history.records) - len(movies), "reused": history.reused,
             "rendered": len(history.records) - history.reused}
 
 
-def export_production(project: dict, output_dir: str, character_id=None, reuse=True) -> dict:
+def export_production(project: dict, output_dir: str, character_id=None, reuse=True, progress=None) -> dict:
     if project["version"] != 5 or project["format"] != "tachie-motion-project":
         raise ValueError("制作v5のプロジェクトが必要です")
     folder = Path(output_dir)
@@ -216,9 +244,9 @@ def export_production(project: dict, output_dir: str, character_id=None, reuse=T
         raise ValueError("既存の保存先フォルダを指定してください")
     folder = folder.resolve(strict=True)
     title = validate_media_basename(project["naming"]["projectName"])
-    destination = folder / (title + "_" + uuid4().hex[:10])
-    with tempfile.TemporaryDirectory(dir=folder, prefix=".tachie-v5-") as temp:
-        stage = Path(temp)
-        result = _render(project, stage, destination, title, character_id, reuse)
-        rename_noreplace(stage, destination)
-        return result
+    destination = folder / title
+    if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
+        raise ValueError("制作名と同名のファイルまたはリンクがあります")
+    fresh = not destination.exists()
+    with tempfile.TemporaryDirectory(dir=folder if fresh else destination, prefix=STAGE_PREFIX) as temp:
+        return _render(project, Path(temp), destination, title, character_id, reuse, progress, fresh)

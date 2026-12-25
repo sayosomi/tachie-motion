@@ -757,6 +757,7 @@ async def export(payload: ExportRequest):
 
 
 class ProductionExportRequest(BaseModel):
+    progress_id: str | None = None
     project: dict
     character_id: str | None = None
     reuse: bool = True
@@ -769,8 +770,27 @@ async def production_export(payload: ProductionExportRequest):
     try:
         async with app.state.export_lock:
             app.state.batch.require_idle()
-            return await asyncio.to_thread(export_production, payload.project, payload.output_dir,
-                                           payload.character_id, payload.reuse)
+            from .production_progress import ProductionProgress
+            registry = app.state.export_progress
+            token = payload.progress_id
+            progress = None
+            if token is not None:
+                registry.start(token, "single")
+                progress = ProductionProgress(registry, token)
+            outcome = "failed"
+            try:
+                result = await asyncio.to_thread(export_production, payload.project, payload.output_dir,
+                                                 payload.character_id, payload.reuse, progress)
+                outcome = "success"
+                return result
+            except ExportCancelled as exc:
+                outcome = "cancelled"
+                raise HTTPException(409, detail=str(exc)) from exc
+            finally:
+                if progress:
+                    registry.finish(token, outcome)
+    except ExportCancelled as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
     except (ValueError, OSError, RuntimeError, KeyError, TypeError, AttributeError, IndexError) as exc:
         raise bad_request(exc) from exc
 
