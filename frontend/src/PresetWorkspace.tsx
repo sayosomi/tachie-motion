@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BlinkTiming } from "./blinkTiming";
 import type { Layer } from "./LayerTree";
 import PresetDetail from "./PresetDetail";
@@ -77,6 +77,13 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
   const savingProfileRef = useRef(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const editVersion = useRef(0);
+  // An old legacy editor can finish loading after a different editor has
+  // saved to the same key. Invalidate it synchronously on unmount.
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const pendingNameEdit = collection.items.some((preset) =>
     Object.hasOwn(nameDrafts, preset.id) && nameDrafts[preset.id] !== preset.name);
   const hasUnsavedChanges = dirty || pendingNameEdit;
@@ -102,7 +109,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
     setBusy(true);
     api<PsdData>("psd", { path: recovery.path })
       .then((data) => {
-        if (cancelled) return;
+        if (cancelled || !mounted.current) return;
         if (!matchesSource(recovery, data.fingerprint, data.layers)) {
           setRestoreMessage(data.fingerprint !== recovery.fingerprint
             ? "PSDが変更されています。保存済みの編集内容は保持していますが、復元はしていません。"
@@ -169,7 +176,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
     // Finder paths are exact, including significant leading/trailing spaces.
     // Trim only freeform manual input, never a value returned by the OS.
     const requested = sourcePath ?? psdPath.trim();
-    if (!requested || busy || checkingRecovery) return false;
+    if (!mounted.current || !requested || busy || checkingRecovery) return false;
     if (sourceChanged && !discardSaved) {
       setError(draftStore
         ? "元PSDが変更されています。現在の設定は保持しています。変更後のPSDは新しいキャラとして追加してください。"
@@ -203,6 +210,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
     setError("");
     try {
       const data = await api<PsdData>("psd", { path: requested });
+      if (!mounted.current) return false;
       if (!data.fingerprint) throw new Error("このWeb UIのAPIが古いため、プリセットを読み込めません");
       if (editVersion.current !== startingVersion) {
         throw new Error("PSD読み込み中にプリセットが変更されたため、読み込み結果を破棄しました。編集内容は保持しています。");
@@ -290,12 +298,14 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
     try {
       if (file.size > MAX_PROFILE_SIZE) throw new Error("キャラクター設定JSONが大きすぎます");
       const profile = parseCharacterProfile(await file.text());
+      if (!mounted.current) return;
       let data: PsdData;
       try {
         data = await api<PsdData>("psd", { path: profile.source.path });
       } catch {
         throw new Error("JSONが参照するPSDを開けません。元の場所にあるか確認してください。編集内容は保持しています。");
       }
+      if (!mounted.current) return;
       if (!matchesCharacterProfileSource(profile, profile.source.path, data.fingerprint, data.layers)) {
         throw new Error("PSDの内容またはレイヤー構造が保存時と一致しません。編集内容は保持しています。");
       }

@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
-import CharacterPresetWorkspace from "./CharacterPresetWorkspace";
+import CharacterPresetWorkspace, { type CharacterEditorHandle } from "./CharacterPresetWorkspace";
 import UtteranceWorkspace from "./UtteranceWorkspace";
 import ProductionWorkspace from "./ProductionWorkspace";
 import type { UtteranceItem } from "./utteranceItems";
 
 export default function App() {
+  const editor = useRef<CharacterEditorHandle>(null);
   const [screen, setScreen] = useState<"presets" | "speech" | "production">("presets");
   const [speechVisited, setSpeechVisited] = useState(false);
   const [productionVisited, setProductionVisited] = useState(false);
@@ -25,15 +26,20 @@ export default function App() {
         onClick={() => setScreen("presets")}>プリセット</button>
       <button type="button" disabled={projectBusy} aria-pressed={screen === "speech"}
         onClick={() => {
+          if (editor.current && !editor.current.confirmLeave()) return;
           setSpeechVisited(true);
           setScreen("speech");
         }}>セリフ</button>
       <button type="button" disabled={projectBusy} aria-pressed={screen === "production"}
-        onClick={() => { setProductionVisited(true); setScreen("production"); }}>
+        onClick={() => {
+          if (editor.current && !editor.current.confirmLeave()) return;
+          setProductionVisited(true);
+          setScreen("production");
+        }}>
         制作（試作）
       </button>
     </nav>
-    {screen === "presets" && <CharacterPresetWorkspace utterances={utterances}
+    {screen === "presets" && <CharacterPresetWorkspace ref={editor} utterances={utterances}
       isWavRegistrationPending={() => pendingWavRegistrations.current > 0} />}
     {speechVisited && <div hidden={screen !== "speech"}>
       <UtteranceWorkspace active={screen === "speech"}

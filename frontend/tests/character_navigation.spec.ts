@@ -1,0 +1,68 @@
+import { expect, test } from "@playwright/test";
+import { createPreset } from "../src/presetModel";
+import { serializeCharacterProfile } from "../src/characterProfile";
+import { aPath, bPath, catalog, createGroup, legacyKey, loadPsd, mocks, response, selectGroup } from "./characterGroupFixtures";
+
+for (const screen of ["セリフ", "制作（試作）"]) {
+  test(`pending rename requires confirmation before leaving for ${screen}`, async ({ page }) => {
+    await page.goto("/");
+    await createGroup(page, "A");
+    const initial = await catalog(page);
+    await page.getByRole("button", { name: "キャラ名変更" }).click();
+    const input = page.getByLabel("キャラ管理の名前");
+    await input.fill("編集中");
+    const tab = page.getByRole("navigation").getByRole("button", { name: screen });
+    page.once("dialog", dialog => dialog.dismiss());
+    await tab.click();
+    await expect(input).toHaveValue("編集中");
+    page.once("dialog", dialog => dialog.accept());
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("navigation").getByText("プリセット").click();
+    await expect(page.getByRole("button", { name: "A", exact: true })).toBeVisible();
+    await expect(input).toHaveCount(0);
+    expect(await catalog(page)).toEqual(initial);
+  });
+}
+
+for (const source of ["PSD", "JSON"]) {
+  test(`late legacy ${source} cannot replace a new session or its detail URL`, async ({ page }) => {
+    await mocks(page);
+    await page.goto("/");
+    const pending = page.waitForRequest(r => r.url().endsWith("/api/psd"));
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/psd", async route => {
+      await hold;
+      await route.fulfill({ json: response(aPath) });
+    }, { times: 1 });
+    if (source === "PSD") {
+      await loadPsd(page, aPath);
+    } else {
+      const { layers, fingerprint } = response(aPath);
+      const preset = createPreset("A", layers);
+      const json = serializeCharacterProfile(aPath, fingerprint, layers, { items: [preset], defaultId: preset.id });
+      await page.locator("#character-profile-file").setInputFiles({
+        name: "a.json", mimeType: "application/json", buffer: Buffer.from(json),
+      });
+    }
+    const request = await pending;
+    await createGroup(page, "C");
+    await selectGroup(page, "従来の単一キャラ");
+    await loadPsd(page, bPath);
+    await page.getByRole("button", { name: "＋ 作成" }).click();
+    await page.locator("#preset-name").fill("新規編集");
+    await page.locator("#preset-name").press("Tab");
+    const read = () => page.evaluate(key => localStorage.getItem(key), legacyKey);
+    const saved = await read();
+    expect(saved).toContain("新規編集");
+    const url = page.url();
+    release();
+    await (await request.response())!.finished();
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    expect(await read()).toBe(saved);
+    expect(page.url()).toBe(url);
+    await page.reload();
+    await expect(page.locator("#preset-name")).toHaveValue("新規編集");
+  });
+}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type Ref, useImperativeHandle, useEffect, useRef, useState } from "react";
 import PresetWorkspace from "./PresetWorkspace";
 import type { UtteranceItem } from "./utteranceItems";
 import { readPresetDraft, type PresetDraftStore } from "./presetDraftStorage";
@@ -8,7 +8,10 @@ import {
   updateCharacterDraftGroup, type CatalogSnapshot, type CharacterDraftCatalog,
 } from "./characterDraftCatalog";
 
+export type CharacterEditorHandle = { confirmLeave: () => boolean };
+
 type Props = {
+  ref: Ref<CharacterEditorHandle>;
   utterances: readonly UtteranceItem[];
   isWavRegistrationPending: () => boolean;
 };
@@ -134,6 +137,8 @@ export default function CharacterPresetWorkspace(props: Props) {
     return name === committedName ||
       window.confirm("未確定のキャラ名を破棄して操作を続けますか？");
   }
+
+  useImperativeHandle(props.ref, () => ({ confirmLeave: confirmDiscardPendingName }));
 
   function startForm(mode: "add" | "copy" | "rename") {
     if (form === mode || !confirmDiscardPendingName()) return;
