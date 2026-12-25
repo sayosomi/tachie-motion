@@ -111,6 +111,36 @@ test("history failure after deletion keeps the committed selection editable even
   await expect(page.getByRole("button", { name: "従来の単一キャラ", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
   expect((await catalog(page)).groups).toEqual([]);
+  await page.getByRole("button", { name: "制作（試作）" }).click();
+  await page.getByRole("button", { name: "プリセット", exact: true }).click();
+  await expect(page.locator("[data-preset-id]")).toHaveCount(1);
   await createGroup(page, "B");
   expect((await catalog(page)).groups[0].name).toBe("B");
+});
+
+test("back selects a detail only for the character that created the history entry", async ({ page }) => {
+  await mocks(page);
+  await page.goto("/");
+  await loadPsd(page, aPath);
+  const cards = page.locator("[data-preset-id]");
+  await expect(cards).toHaveCount(1);
+  await createGroup(page, "A", true);
+  await page.getByRole("button", { name: "従来の単一キャラ", exact: true }).click();
+  await expect(cards).toHaveCount(1);
+  await createGroup(page, "B", true);
+  await page.getByRole("button", { name: "詳細を編集" }).click();
+  const detail = page.url();
+  await page.getByRole("button", { name: "← 一覧へ" }).click();
+  await page.goBack();
+  await expect(page.locator("#preset-name")).toBeVisible();
+  await page.goForward();
+  await expect(cards).toHaveCount(1);
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "キャラを削除" }).click();
+  await expect(page.getByRole("button", { name: "A", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.goBack();
+  await expect(page).toHaveURL(detail);
+  await expect(cards).toHaveCount(1);
+  await page.reload();
+  await expect(cards).toHaveCount(1);
 });

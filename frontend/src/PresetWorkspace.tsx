@@ -1,3 +1,4 @@
+import { currentPresetId, presetUrl } from "./presetNavigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BlinkTiming } from "./blinkTiming";
 import type { Layer } from "./LayerTree";
@@ -47,11 +48,11 @@ function signature(preset: UnifiedPreset): string {
 
 const empty: Presets = { items: [], defaultId: null };
 
-export default function PresetWorkspace({ utterances, isWavRegistrationPending, draftStore, startAtList }: {
+export default function PresetWorkspace({ utterances, isWavRegistrationPending, draftStore, characterId }: {
   utterances: readonly UtteranceItem[];
   isWavRegistrationPending: () => boolean;
   draftStore?: PresetDraftStore;
-  startAtList: boolean;
+  characterId: string | null;
 }) {
   const [psdPath, setPsdPath] = useState("");
   const [loadedPath, setLoadedPath] = useState("");
@@ -63,7 +64,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
   const [collection, setCollection] = useState<Presets>(empty);
   const [previews, setPreviews] = useState<Record<string, PreviewRecord>>({});
   const [activeId, setActiveId] = useState<string | null>(
-    () => startAtList ? null : new URLSearchParams(location.search).get("preset"),
+    () => currentPresetId(characterId),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -160,16 +161,13 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
   }
 
   useEffect(() => {
-    const sync = () => setActiveId(new URLSearchParams(location.search).get("preset"));
+    const sync = () => setActiveId(currentPresetId(characterId));
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
-  }, []);
+  }, [characterId]);
 
   function navigate(id: string | null) {
-    const next = new URL(window.location.href);
-    if (id) next.searchParams.set("preset", id);
-    else next.searchParams.delete("preset");
-    window.history.pushState(null, "", next.pathname + next.search);
+    window.history.pushState(null, "", presetUrl(id, characterId));
     setActiveId(id);
   }
 

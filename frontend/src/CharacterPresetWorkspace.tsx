@@ -1,3 +1,4 @@
+import { presetUrl } from "./presetNavigation";
 import { type Ref, useImperativeHandle, useEffect, useRef, useState } from "react";
 import PresetWorkspace from "./PresetWorkspace";
 import type { UtteranceItem } from "./utteranceItems";
@@ -97,9 +98,8 @@ export default function CharacterPresetWorkspace(props: Props) {
       generation.current++;
       const url = new URL(location.href);
       if (!url.searchParams.has("preset")) return;
-      url.searchParams.delete("preset");
       try {
-        history.replaceState(null, "", url.pathname + url.search + url.hash);
+        history.replaceState(null, "", presetUrl(null, null));
       } catch {
         setError("変更は保存しましたが、URLを更新できませんでした。以前の詳細URLは使用しないでください。");
       }
@@ -220,6 +220,6 @@ export default function CharacterPresetWorkspace(props: Props) {
     {access !== "loading" && <PresetWorkspace key={scope ? "character:" + scope : "legacy"}
       utterances={scope ? noUtterances : props.utterances}
       isWavRegistrationPending={scope ? noPendingWavs : props.isWavRegistrationPending}
-      startAtList={scopeGeneration > 0} draftStore={draftStore} />}
+      characterId={scope ?? null} draftStore={draftStore} />}
   </>;
 }
