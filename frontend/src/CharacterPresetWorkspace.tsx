@@ -89,16 +89,21 @@ export default function CharacterPresetWorkspace(props: Props) {
   function commit(next: CharacterDraftCatalog) {
     const previous = current();
     const updated = commitCharacterDraftCatalog(localStorage, previous.raw, next);
-    if (previous.catalog.selectedId !== updated.catalog.selectedId) {
-      generation.current++;
-      // Do not reuse a detail URL belonging to the former character.
-      const url = new URL(location.href);
-      url.searchParams.delete("preset");
-      history.replaceState(null, "", url.pathname + url.search + url.hash);
-    }
+    // Storage is committed. A browser history error must not roll back the UI.
     snapshotRef.current = updated;
     setSnapshot(updated);
     setError("");
+    if (previous.catalog.selectedId !== updated.catalog.selectedId) {
+      generation.current++;
+      const url = new URL(location.href);
+      if (!url.searchParams.has("preset")) return;
+      url.searchParams.delete("preset");
+      try {
+        history.replaceState(null, "", url.pathname + url.search + url.hash);
+      } catch {
+        setError("変更は保存しましたが、URLを更新できませんでした。以前の詳細URLは使用しないでください。");
+      }
+    }
   }
 
   function change(action: (catalog: CharacterDraftCatalog) => CharacterDraftCatalog): boolean {
@@ -215,6 +220,6 @@ export default function CharacterPresetWorkspace(props: Props) {
     {access !== "loading" && <PresetWorkspace key={scope ? "character:" + scope : "legacy"}
       utterances={scope ? noUtterances : props.utterances}
       isWavRegistrationPending={scope ? noPendingWavs : props.isWavRegistrationPending}
-      draftStore={draftStore} />}
+      startAtList={scopeGeneration > 0} draftStore={draftStore} />}
   </>;
 }

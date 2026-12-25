@@ -93,3 +93,24 @@ test("late PSD response cannot revive a deleted group or overwrite its namesake"
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
   expect(await catalog(page)).toEqual(saved);
 });
+
+test("history failure after deletion keeps the committed selection editable even with shared preset IDs", async ({ page }) => {
+  await mocks(page);
+  await page.goto("/");
+  await loadPsd(page, aPath);
+  await expect(page.locator("[data-preset-id]")).toHaveCount(1);
+  await createGroup(page, "A", true);
+  await page.getByRole("button", { name: "詳細を編集" }).click();
+  await expect(page.locator("#preset-name")).toBeVisible();
+  await page.evaluate(() => {
+    history.replaceState = () => { throw new DOMException("rate limited", "SecurityError"); };
+  });
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "キャラを削除" }).click();
+  await expect(page.getByRole("alert")).toContainText("変更は保存しました");
+  await expect(page.getByRole("button", { name: "従来の単一キャラ", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-preset-id]")).toHaveCount(1);
+  expect((await catalog(page)).groups).toEqual([]);
+  await createGroup(page, "B");
+  expect((await catalog(page)).groups[0].name).toBe("B");
+});

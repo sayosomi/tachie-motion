@@ -47,10 +47,11 @@ function signature(preset: UnifiedPreset): string {
 
 const empty: Presets = { items: [], defaultId: null };
 
-export default function PresetWorkspace({ utterances, isWavRegistrationPending, draftStore }: {
+export default function PresetWorkspace({ utterances, isWavRegistrationPending, draftStore, startAtList }: {
   utterances: readonly UtteranceItem[];
   isWavRegistrationPending: () => boolean;
   draftStore?: PresetDraftStore;
+  startAtList: boolean;
 }) {
   const [psdPath, setPsdPath] = useState("");
   const [loadedPath, setLoadedPath] = useState("");
@@ -62,7 +63,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending, 
   const [collection, setCollection] = useState<Presets>(empty);
   const [previews, setPreviews] = useState<Record<string, PreviewRecord>>({});
   const [activeId, setActiveId] = useState<string | null>(
-    () => new URLSearchParams(location.search).get("preset"),
+    () => startAtList ? null : new URLSearchParams(location.search).get("preset"),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
