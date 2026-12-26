@@ -21,6 +21,13 @@ function toInputs(timing?: BlinkTiming): Inputs {
   };
 }
 
+// Round only binary floating-point noise. Reject values between whole milliseconds.
+function milliseconds(input: string) {
+  const seconds = Number(input);
+  const ms = Math.round(seconds * 1000);
+  return ms / 1000 === seconds ? ms : NaN;
+}
+
 /** Saved initial values and later edits share the same source of truth. */
 export default function BlinkTimingEditor({
   timing, onSave, name,
@@ -37,10 +44,10 @@ export default function BlinkTimingEditor({
 
   function save() {
     const numeric = {
-      intervalMs: Number(values.intervalMs) * 1000,
-      closedMs: Number(values.closedMs) * 1000,
-      jitterMs: Number(values.jitterMs) * 1000,
-      phaseMs: Number(values.phaseMs) * 1000,
+      intervalMs: milliseconds(values.intervalMs),
+      closedMs: milliseconds(values.closedMs),
+      jitterMs: milliseconds(values.jitterMs),
+      phaseMs: milliseconds(values.phaseMs),
       // Keep the existing JSON field; it is no longer used to reproduce MOV timing.
       seed: timing?.seed ?? 0,
     };
@@ -53,10 +60,13 @@ export default function BlinkTimingEditor({
       setMessage("保存できませんでした。画面上部のエラーを確認してください。");
       return;
     }
+    setValues(toInputs(numeric));
     setMessage("キャラクター共通の瞬き設定を保存しました。");
   }
 
-  return <fieldset className="blink-timing-editor">
+  const saved = toInputs(timing);
+  const dirty = FIELDS.some(([key]) => values[key] !== saved[key]);
+  return <fieldset className="blink-timing-editor" data-unsaved-blink={dirty}>
     <legend>{name ?? "瞬きの時間設定（キャラクター共通）"}</legend>
     {!name && <p className="hint">全プリセットで同じ時間設定を使い、ON/OFFだけをプリセット別に切り替えます。
       {timing ? "初期値または変更済みの保存設定を表示しています。編集した場合は保存してください。"
@@ -73,6 +83,7 @@ export default function BlinkTimingEditor({
         }} />
     </label>)}
      <button type="button" onClick={save}>瞬き時間を保存</button>
+    {dirty && !message && <p className="hint">未保存</p>}
     {message && <p className="hint" role="status">{message}</p>}
   </fieldset>;
 }

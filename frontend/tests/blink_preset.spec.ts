@@ -336,6 +336,7 @@ test("failed blink timing persistence has visible viewport error and no false su
   // Failed storage writes must not reach React collection or a later
   // successful save. Otherwise the later edit silently saves blink timing.
   await expect(page.getByText("初期値または変更済みの保存設定", { exact: false })).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
   await page.getByRole("navigation").getByText("キャラクター").click();
   await page.getByRole("group", { name: "編集区分" }).getByRole("button", { name: "可動レイヤー" }).click();
   await selectEye(page);
