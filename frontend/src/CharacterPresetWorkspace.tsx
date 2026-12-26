@@ -1,6 +1,6 @@
 import CharacterLibraryFiles from "./CharacterLibraryFiles";
 import { presetUrl } from "./presetNavigation";
-import { type Ref, useCallback, useImperativeHandle, useEffect, useRef, useState } from "react";
+import { type Ref, useCallback, useImperativeHandle, useEffect, useLayoutEffect, useRef, useState } from "react";
 import PresetWorkspace, { type InitialRegistration } from "./PresetWorkspace";
 import type { PresetDraftStore } from "./presetDraftStorage";
 import {
@@ -14,6 +14,7 @@ export type CharacterEditorHandle = { confirmLeave: (register: boolean) => boole
 type Props = {
   settings: boolean;
   ref: Ref<CharacterEditorHandle>;
+  onFileBusy: (busy: boolean) => void;
   onSaving: (saving: boolean) => void;
   onRestoring: (pending: boolean) => void;
 };
@@ -26,6 +27,11 @@ export default function CharacterPresetWorkspace(props: Props) {
   const [initial, setInitial] = useState<InitialRegistration>({ pending: true, failed: false, draft: null });
   const fileLock = useRef(false);
   const [fileBusy, setFileBusy] = useState(false);
+  // A late read from an unmounted editor must not unlock a newer session.
+  useLayoutEffect(() => {
+    props.onFileBusy(fileBusy);
+    return () => props.onFileBusy(false);
+  }, [fileBusy, props.onFileBusy]);
   const initialRevision = useRef(0);
   const reportInitial = useCallback((state: InitialRegistration) => {
     initialRevision.current++;
@@ -302,7 +308,11 @@ ${message(failure)}
         setFileBusy(true);
         return true;
       }}
-      finish={saving => { fileLock.current = false; setFileBusy(false); if (saving) props.onSaving(false); }}
+      finish={saving => {
+        fileLock.current = false;
+        setFileBusy(false);
+        if (saving) props.onSaving(false);
+      }}
       snapshot={librarySnapshot} onSaved={registerFirstSaved} restore={replaceLibrary} />}
     {access === "ready" && (scope || snapshot?.raw === null) &&
       <PresetWorkspace settings={props.settings} key={scopeGeneration}

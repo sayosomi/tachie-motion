@@ -49,6 +49,7 @@ for (const source of ["PSD", "JSON"]) {
       });
     }
     const request = await pending;
+    if (source === "JSON") await expect(page.getByRole("navigation").getByText("設定")).toBeDisabled();
     await page.getByRole("button", { name: "セリフ", exact: true }).click();
     await page.getByRole("button", { name: "キャラクター", exact: true }).click();
     await loadPsd(page, bPath);

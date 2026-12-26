@@ -559,3 +559,20 @@ test("shortcut commits focused production inputs and refuses invalid drafts", as
   await expect(page.getByText("入力に誤りがあるため保存しませんでした。")).toBeVisible();
   expect(await saved()).toHaveLength(count);
 });
+
+test("invalid project settings report failed removals on both tabs", async ({ page }) => {
+  await setup(page);
+  await start(page);
+  await addCharacter(page, firstPsd, "a", "あんこ");
+  await addWav(page);
+  page.on("dialog", d => d.accept());
+  await page.getByRole("navigation").getByText("設定").click();
+  await page.getByLabel("共通待機秒数").fill("");
+  await page.getByRole("button", { name: /^キャラ登録を削除:/ }).click();
+  await expect(page.locator(".production-workspace > [role=alert]")).toBeVisible();
+  await expect(page.locator("[data-production-character]")).toHaveCount(1);
+  await page.getByRole("navigation").getByText("セリフ").click();
+  await page.getByRole("button", { name: /^WAV登録を削除:/ }).click();
+  await expect(page.locator(".production-workspace > [role=alert]")).toBeVisible();
+  await expect(page.locator("[data-production-wav-id]")).toHaveCount(1);
+});

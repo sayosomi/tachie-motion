@@ -8,6 +8,7 @@ export default function App() {
   const [productionVisited, setProductionVisited] = useState(false);
   const [projectBusy, setProjectBusy] = useState(false);
   const [restoringFirst, setRestoringFirst] = useState(false);
+  const [libraryBusy, setLibraryBusy] = useState(false);
   const [savingLibrary, setSavingLibrary] = useState(false);
   useEffect(() => {
     if (screen !== "settings") return;
@@ -28,7 +29,7 @@ export default function App() {
       <button type="button" disabled={projectBusy || savingLibrary} aria-pressed={screen === "presets"}
         onClick={() => setScreen("presets")}>キャラクター</button>
       {(["production", "settings"] as const).map(tab =>
-        <button key={tab} type="button" disabled={projectBusy || savingLibrary || restoringFirst}
+        <button key={tab} type="button" disabled={projectBusy || savingLibrary || restoringFirst || (tab === "settings" && libraryBusy)}
           aria-pressed={screen === tab} onClick={() => {
             if (screen === tab || (editor.current && !editor.current.confirmLeave(tab === "production"))) return;
             setTimingOpen(screen === "presets" && tab === "settings");
@@ -46,6 +47,6 @@ export default function App() {
         onClick={() => setTimingOpen(true)}>選択中のキャラの瞬き時間を編集</button>
     </section>}
     {(screen === "presets" || (screen === "settings" && timingOpen)) && <CharacterPresetWorkspace ref={editor}
-      settings={screen === "settings"} onRestoring={setRestoringFirst} onSaving={setSavingLibrary} />}
+      settings={screen === "settings"} onFileBusy={setLibraryBusy} onRestoring={setRestoringFirst} onSaving={setSavingLibrary} />}
   </>;
 }
