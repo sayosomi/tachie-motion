@@ -1,3 +1,4 @@
+import CharacterBlinkSettings from "./CharacterBlinkSettings";
 import CharacterLibraryFiles from "./CharacterLibraryFiles";
 import { presetUrl } from "./presetNavigation";
 import { type Ref, useCallback, useImperativeHandle, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -293,11 +294,14 @@ ${message(failure)}
       {access === "ready" && !scope && !form &&
         <p className="hint">「＋ キャラ追加」で名前を登録してから、キャラごとにPSDを読み込めます。</p>}
     </section>}
-    {props.settings && <><h2>キャラクター共通の瞬き　{selected?.name}</h2>
-      <p className="hint">「キャラクター」で選択したキャラの時間を変更します。すでに出演中のキャラには自動反映されません。</p></>}
-    {props.settings && error && <p role="alert">{error}</p>}
-    {props.settings && access === "loading" && <p>キャラクターを確認中…</p>}
-    {props.settings && !scope && snapshot?.raw !== null && <p>キャラクターでPSDを登録してください。</p>}
+    {props.settings && <>
+      <h2>キャラクター共通の瞬き</h2>
+      <p className="hint">時間はキャラごとに全表情で共通です。瞬きのオン・オフは表情ごとに変更できます。すでに出演中のキャラには自動反映されません。</p>
+      {error && <p role="alert" className="warning">{error}</p>}
+      {access === "loading" && <p>キャラクターを確認中…</p>}
+      {access === "ready" && snapshot && snapshot.raw !== null &&
+        <CharacterBlinkSettings groups={snapshot.catalog.groups} change={change} />}
+    </>}
     {!props.settings && access === "ready" && snapshot && <CharacterLibraryFiles
       disabled={!!form || (snapshot.raw === null && initial.pending)}
       canSave={!!snapshot.catalog.groups.length || !!initial.draft}
@@ -314,7 +318,7 @@ ${message(failure)}
         if (saving) props.onSaving(false);
       }}
       snapshot={librarySnapshot} onSaved={registerFirstSaved} restore={replaceLibrary} />}
-    {access === "ready" && (scope || snapshot?.raw === null) &&
+    {access === "ready" && ((!props.settings && scope) || snapshot?.raw === null) &&
       <PresetWorkspace settings={props.settings} key={scopeGeneration}
       onInitialRegistration={snapshot?.raw === null ? reportInitial : undefined}
       characterName={selected?.name}

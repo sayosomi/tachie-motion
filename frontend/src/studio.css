@@ -195,3 +195,10 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 .production-export .primary+small { order:-1 }
 .production-export .production-progress { flex-basis:100% }
 .dialogue-content { grid-template-columns:minmax(0,1fr) }
+.blink-list { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr)) }
+.blink-list fieldset { margin:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px }
+.blink-list fieldset legend { font-size:16px; font-weight:700; color:var(--foam); max-width:100%; padding:0 6px }
+.blink-list fieldset label { margin:0; display:grid; gap:4px; font-size:13px; justify-content:stretch }
+.blink-list fieldset input[type=number] { width:100%; min-width:0; max-width:none }
+.blink-list fieldset button,.blink-list fieldset p { grid-column:1/-1; margin:0 }
+.blink-list fieldset button { justify-self:end }

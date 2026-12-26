@@ -4,7 +4,6 @@ import ProductionWorkspace from "./ProductionWorkspace";
 export default function App() {
   const editor = useRef<CharacterEditorHandle>(null);
   const [screen, setScreen] = useState<"presets" | "production" | "settings">("presets");
-  const [timingOpen, setTimingOpen] = useState(false);
   const [productionVisited, setProductionVisited] = useState(false);
   const [projectBusy, setProjectBusy] = useState(false);
   const [restoringFirst, setRestoringFirst] = useState(false);
@@ -32,21 +31,15 @@ export default function App() {
         <button key={tab} type="button" disabled={projectBusy || savingLibrary || restoringFirst || (tab === "settings" && libraryBusy)}
           aria-pressed={screen === tab} onClick={() => {
             if (screen === tab || (editor.current && !editor.current.confirmLeave(tab === "production"))) return;
-            setTimingOpen(screen === "presets" && tab === "settings");
             setProductionVisited(true);
             setScreen(tab);
           }}>{tab === "production" ? "セリフ" : "設定"}</button>)}
     </nav>
     {productionVisited && <div hidden={screen === "presets"}>
       <ProductionWorkspace active={screen !== "presets"} settings={screen === "settings"}
-        openSettings={() => { setTimingOpen(false); setScreen("settings"); }} onProjectBusyChange={setProjectBusy} />
+        openSettings={() => setScreen("settings")} onProjectBusyChange={setProjectBusy} />
     </div>}
-    {screen === "settings" && !timingOpen && <section className="app timing-settings">
-      <h2>キャラクター共通の瞬き</h2>
-      <button type="button" className="secondary" disabled={projectBusy}
-        onClick={() => setTimingOpen(true)}>選択中のキャラの瞬き時間を編集</button>
-    </section>}
-    {(screen === "presets" || (screen === "settings" && timingOpen)) && <CharacterPresetWorkspace ref={editor}
+    {screen !== "production" && <CharacterPresetWorkspace ref={editor}
       settings={screen === "settings"} onFileBusy={setLibraryBusy} onRestoring={setRestoringFirst} onSaving={setSavingLibrary} />}
   </>;
 }

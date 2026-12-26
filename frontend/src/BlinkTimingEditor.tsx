@@ -23,14 +23,17 @@ function toInputs(timing?: BlinkTiming): Inputs {
 
 /** Saved initial values and later edits share the same source of truth. */
 export default function BlinkTimingEditor({
-  timing, onSave,
+  timing, onSave, name,
 }: {
+  name?: string;
   timing?: BlinkTiming;
   onSave: (timing: BlinkTiming) => boolean;
 }) {
   const [values, setValues] = useState<Inputs>(() => toInputs(timing));
   const [message, setMessage] = useState("");
-  useEffect(() => { setValues(toInputs(timing)); }, [timing]);
+  // Saving another character reparses the catalog, including unchanged timings.
+  useEffect(() => { setValues(toInputs(timing)); },
+    [timing?.intervalMs, timing?.closedMs, timing?.jitterMs, timing?.phaseMs]);
 
   function save() {
     const numeric = {
@@ -54,12 +57,12 @@ export default function BlinkTimingEditor({
   }
 
   return <fieldset className="blink-timing-editor">
-    <legend>瞬きの時間設定（キャラクター共通）</legend>
-    <p className="hint">全プリセットで同じ時間設定を使い、ON/OFFだけをプリセット別に切り替えます。
+    <legend>{name ?? "瞬きの時間設定（キャラクター共通）"}</legend>
+    {!name && <p className="hint">全プリセットで同じ時間設定を使い、ON/OFFだけをプリセット別に切り替えます。
       {timing ? "初期値または変更済みの保存設定を表示しています。編集した場合は保存してください。"
         : "瞬き時間を読み込めません。PSDの読み込み状態を確認してください。"}
       最初の瞬きも間隔も、指定の揺らぎ幅で書き出しごとに変化します。
-      同じWAVの再書き出しでも瞬きは変わります。保存済みの値が書き出しに反映されます。</p>
+      同じWAVの再書き出しでも瞬きは変わります。保存済みの値が書き出しに反映されます。</p>}
     {FIELDS.map(([key, label]) => <label key={key}>
       {label}
       <input type="number" min="0" max="600" step="0.001"
