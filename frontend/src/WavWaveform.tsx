@@ -38,7 +38,7 @@ export default function WavWaveform({
   const progress = duration ? Math.min(1, Math.max(0, elapsed / duration)) : 0;
   return <div className="wav-timeline">
     {(peaks || markers?.length) ? <div className="wav-waveform"
-      title="クリックで再生位置を移動・編集点をドラッグで移動"
+      title="クリックまたはドラッグで再生位置を移動"
       aria-label={"波形: " + name}
       tabIndex={onSelectMarker ? 0 : undefined}
       onKeyDown={(event) => {

@@ -77,10 +77,16 @@ class BatchPublicationTests(unittest.TestCase):
         if expected == equivalent:
             self.skipTest("Requires distinct Unicode spellings")
         equivalent.write_bytes(b"FOREIGN-MOV")
+        # APFS can resolve both spellings to the same pre-existing directory entry.
+        aliased = expected.exists()
+        before = equivalent.stat()
         with self.assertRaisesRegex(ValueError, "Equivalent Unicode"):
             self.publish(originals, staged)
         self.assertEqual(equivalent.read_bytes(), b"FOREIGN-MOV")
-        self.assertFalse(expected.exists())
+        self.assertTrue(os.path.samestat(before, equivalent.stat()))
+        self.assertEqual(expected.exists(), aliased)
+        if aliased:
+            self.assertTrue(expected.samefile(equivalent))
         self.assertEqual(recovery_directories(self.folder), ())
 
     def test_external_reuse_check_after_otio_link_rolls_back(self):

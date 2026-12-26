@@ -7,7 +7,7 @@ const layers = [
   { path: "0/0", name: "mouth", kind: "pixel", visible: true, effective_visible: true, bbox: [2,2,8,8] },
 ];
 
-test("Finder-first picker selects PSD/WAV/output folder without direct path typing", async ({ page }) => {
+test("Finder-first picker selects PSD without direct path typing", async ({ page }) => {
   const picked: Array<{ kind: string; initial_dir?: string }> = [];
   await page.route("http://127.0.0.1:8766/health", (route) => route.fulfill({
     status: 200,
@@ -53,40 +53,6 @@ test("Finder-first picker selects PSD/WAV/output folder without direct path typi
   await page.getByRole("button", { name: "Finderで選ぶ" }).click();
   await expect(page.getByText("キャンバス 64 × 64 px")).toBeVisible();
   expect(psdPaths).toEqual(["/Volumes/立ち絵素材/あんこもん だんもん.psd"]);
-
-  await page.getByRole("button", { name: "セリフ", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Finderで選ぶ" })).toBeEnabled();
-  await page.getByRole("button", { name: "Finderで選ぶ" }).click();
-  await expect(page.locator(".utterance-item").first()).toContainText("1.00秒 ／ 1000Hz");
-  await page.getByRole("button", { name: "フォルダを選ぶ" }).click();
-  await expect(page.getByText("Movies", { exact: true })).toBeVisible();
-  expect(picked).toEqual([
-    { kind: "psd" },
-    { kind: "wav" },
-    { kind: "output_dir" },
-  ]);
-  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.picker-dir.v1.psd")))
-    .toBe("/Volumes/立ち絵素材");
-  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.picker-dir.v1.wav")))
-    .toBe("/Volumes/合成音声");
-  expect(await page.evaluate(() => localStorage.getItem("tachie-motion.picker-dir.v1.output_dir")))
-    .toBe("/Users/testing/Movies");
-
-  await page.getByRole("button", { name: "Finderで選ぶ" }).click();
-  expect(picked.at(-1)).toEqual({ kind: "wav", initial_dir: "/Volumes/合成音声" });
-  await page.reload();
-  await expect(page.getByRole("button", { name: "Finderで選ぶ" })).toBeEnabled();
-  // Recovery has unsaved presets, so reselecting the same PSD asks before replacing.
-  // Dismiss deliberately rather than leaving a browser dialog during teardown.
-  await Promise.all([
-    page.waitForEvent("dialog").then(async (dialog) => {
-      expect(dialog.message()).toContain("保存済みのプリセットを破棄");
-      await dialog.dismiss();
-    }),
-    page.getByRole("button", { name: "Finderで選ぶ" }).click(),
-  ]);
-  await expect(page.getByRole("button", { name: "詳細を編集" })).toBeVisible();
-  expect(picked.at(-1)).toEqual({ kind: "psd", initial_dir: "/Volumes/立ち絵素材" });
 
 });
 
@@ -229,4 +195,70 @@ test("tailnet browser cannot access the macOS picker even if the local sidecar e
   await expect(page.getByRole("button", { name: "Finderで選ぶ" })).toBeDisabled();
   await expect(page.getByText("Mac本体のブラウザで利用")).toBeVisible();
   expect(healthRequests).toBe(0);
+});
+
+test("WAV and output pickers restore their independent locations on reload", async ({ page }) => {
+  const requests: {kind: string; initial_dir?: string}[] = [];
+  const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Content-Type, X-Tachie-Picker" };
+  await page.route("http://127.0.0.1:8766/**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers, status: 204 });
+    if (route.request().url().endsWith("/health"))
+      return route.fulfill({ headers, json: { ready: true, picker: "mac-local" } });
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    return route.fulfill({ headers, json: body.initial_dir ? { status: "cancelled" } :
+      body.kind === "wav" ? { status: "selected", paths: ["/tmp/音声/A.wav", "/tmp/音声/B.wav"] }
+        : { status: "selected", path: "/tmp/出力" } });
+  });
+  await page.route("**/api/wav", route => route.fulfill({ json: {
+    samples: 8000, sample_rate: 8000, duration_seconds: 1, source_identity: "1:2:3:4:5",
+  } }));
+  await page.route("**/api/wav-playback", route => route.fulfill({ status: 400, json: {} }));
+  for (let pass = 0; pass < 3; pass++) {
+    await page.goto("/");
+    for (const tab of ["セリフ", "設定"]) {
+      await page.getByRole("navigation").getByText(tab).click();
+      const button = page.locator(".picker-choose:visible");
+      await button.click();
+      await expect.poll(() => requests.length).toBe(pass * 2 + (tab === "セリフ" ? 1 : 2));
+      await expect(button).toBeEnabled();
+    }
+  }
+  expect(requests.slice(2).map(r => r.initial_dir)).toEqual(["/tmp/音声", "/tmp/出力", "/tmp/音声", "/tmp/出力"]);
+});
+
+test("open and save share a picker ID per JSON type, with separate histories", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      showOpenFilePicker: async ({ id }: { id: string }) => {
+        sessionStorage.setItem("openID", id);
+        throw new DOMException("cancelled", "AbortError");
+      },
+      showSaveFilePicker: async ({ id }: { id: string }) => {
+        sessionStorage.setItem("saveID", id);
+        throw new DOMException("cancelled", "AbortError");
+      },
+    });
+  });
+  await page.route("**/api/psd", route => route.fulfill({ json: {
+    width: 64, height: 64, fingerprint: "1000:2000", preview: png, layers,
+  } }));
+  await page.route("**/api/preset-preview", route => route.fulfill({ json: { preview: png } }));
+  await page.goto("/");
+  await page.locator("#preset-psd-path-advanced summary").click();
+  await page.locator("#preset-psd-path").fill("/tmp/A.psd");
+  await page.getByRole("button", { name: "読み込む", exact: true }).click();
+  await expect(page.locator("[data-preset-id]")).toHaveCount(1);
+  for (const label of ["全キャラを読み込む", "全キャラを保存"]) {
+    await page.locator(".character-profile-actions summary").click();
+    await page.getByRole("button", { name: label }).click();
+  }
+  const ids = () => page.evaluate(() => [sessionStorage.openID, sessionStorage.saveID]);
+  await expect.poll(ids).toEqual(["tachie-character-library", "tachie-character-library"]);
+  await page.getByRole("navigation").getByText("設定").click();
+  await page.getByRole("navigation").getByText("セリフ").click();
+  await expect(page.getByLabel("登録済みキャラ").locator("option")).toContainText(["A"]);
+  await page.getByRole("button", { name: "制作JSONを読み込む" }).click();
+  await page.getByRole("button", { name: "制作JSONを保存" }).click();
+  await expect.poll(ids).toEqual(["tachie-production-project", "tachie-production-project"]);
 });

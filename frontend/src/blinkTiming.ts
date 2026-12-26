@@ -9,7 +9,7 @@ export type BlinkTiming = {
 
 /** User-approved initial character timing; stored at initialization, not just shown. */
 export const DEFAULT_BLINK_TIMING: BlinkTiming = {
-  intervalMs: 3000, closedMs: 120, jitterMs: 500, phaseMs: 700, seed: 0,
+  intervalMs: 6000, closedMs: 120, jitterMs: 500, phaseMs: 3000, seed: 0,
 };
 
 const KEYS = ["intervalMs", "closedMs", "jitterMs", "phaseMs", "seed"] as const;

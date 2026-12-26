@@ -1,6 +1,7 @@
 """Native Finder picker safety and parsing, using synthetic data only."""
 
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -186,6 +187,18 @@ class PickerApiTests(unittest.TestCase):
         return self.client.post("/pick", json={"kind": kind},
             headers={"Origin": self.origin, "X-Tachie-Picker": "1", **(headers or {})})
 
+    def test_alternate_editor_port_is_exclusive_and_opt_in(self):
+        from tachie_motion.web.picker_app import app, editor_origins
+        alternate = "http://127.0.0.1:8768"
+        def health(origin):
+            return self.client.get("/health", headers={"Origin": origin}).status_code
+        self.assertEqual(health(alternate), 403)
+        with patch.object(app.state, "editor_origins", editor_origins(8768)):
+            self.assertEqual(health(alternate), 200)
+            self.assertEqual(health(self.origin), 403)
+            self.assertEqual(health("http://127.0.0.1:8767"), 403)
+            self.assertEqual(health("https://example.ts.net:8768"), 403)
+
     def test_authorized_and_cancelled_pick(self):
         with patch("tachie_motion.web.picker_app.choose_local_source",
             return_value={"status": "selected", "path": "/tmp/test.psd"}) as choose:
@@ -340,6 +353,48 @@ class MacLauncherTests(unittest.TestCase):
         cls.launcher = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.launcher)
 
+    def test_open_reuses_only_a_ready_pair_for_the_requested_origin(self):
+        launcher = self.launcher
+        with patch.object(launcher.sys, "platform", "darwin"), patch.object(
+            launcher, "healthy", return_value=True,
+        ) as check, patch.object(launcher, "require_free") as free, patch.object(
+            launcher, "open_editor",
+        ) as browser, patch.object(launcher.subprocess, "Popen") as spawn:
+            self.assertEqual(launcher.main(["--port", "8768", "--open"]), 0)
+        check.assert_called_with("http://127.0.0.1:8766/health", picker=True, web_port=8768)
+        browser.assert_called_once_with(8768)
+        free.assert_not_called()
+        spawn.assert_not_called()
+
+    def test_open_does_not_reuse_a_web_server_without_its_picker(self):
+        launcher = self.launcher
+        with patch.object(launcher.sys, "platform", "darwin"), patch.object(
+            launcher, "healthy", side_effect=[True, False],
+        ), patch.object(launcher, "require_free", side_effect=RuntimeError("busy")), patch.object(
+            launcher, "open_editor",
+        ) as browser:
+            self.assertEqual(launcher.main(["--open"]), 1)
+        browser.assert_not_called()
+
+    def test_open_starts_both_children_and_waits_for_readiness(self):
+        from unittest.mock import Mock
+        launcher = self.launcher
+        web, picker = Mock(), Mock()
+        web.poll.return_value = picker.poll.return_value = None
+        with patch.object(launcher.sys, "platform", "darwin"), patch.object(
+            launcher, "ready", side_effect=[False, False, True],
+        ) as ready, patch.object(launcher, "require_free"), patch("pathlib.Path.is_dir", return_value=True), patch.object(
+            launcher.subprocess, "run",
+        ) as run, patch.object(launcher.subprocess, "Popen", side_effect=[web, picker]) as spawn, patch.object(
+            launcher.time, "sleep", side_effect=[None, KeyboardInterrupt],
+        ):
+            self.assertEqual(launcher.main(["--port", "8768", "--open"]), 0)
+        self.assertEqual(ready.call_count, 3)
+        self.assertEqual(spawn.call_count, 2)
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/open", "-a", "Google Chrome", "http://127.0.0.1:8768/"])
+        web.terminate.assert_called_once()
+        picker.terminate.assert_called_once()
+
     def test_busy_socket_is_rejected_without_touching_occupant(self):
         import socket
         with socket.socket() as occupant:
@@ -382,6 +437,100 @@ class MacLauncherTests(unittest.TestCase):
         web.terminate.assert_not_called()
         picker.terminate.assert_called_once()
         picker.kill.assert_not_called()
+
+
+class FinderDropTests(unittest.TestCase):
+    def setUp(self):
+        from tachie_motion.web.picker_app import app
+        self.client = TestClient(app, base_url="http://127.0.0.1:8766",
+                                 client=("127.0.0.1", 50000))
+        self.headers = {"Origin": "http://127.0.0.1:8765", "X-Tachie-Picker": "1"}
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+
+    def make(self, name):
+        path = self.folder / name
+        path.write_bytes(b"fixture")
+        info = path.stat()
+        return path, {"name": path.name, "size": info.st_size,
+                      "modified": info.st_mtime_ns // 1_000_000}
+
+    def test_metadata_must_match_every_path_and_preserve_drop_order(self):
+        one, a = self.make("e\u0301 voice.wav")
+        two, b = self.make("次.WAV")
+        a["name"] = "é voice.wav"
+        with patch("tachie_motion.web.finder_drop.drag_paths", return_value=[str(one), str(two)]):
+            result = self.client.post("/drop", headers=self.headers,
+                                      json={"kind": "wav", "files": [b, a]})
+            self.assertEqual(result.json()["paths"], [str(two), str(one)])
+            for files in ([a], [a, a], [a, dict(b, size=1)], [a, dict(b, modified=0)]):
+                result = self.client.post("/drop", headers=self.headers,
+                                          json={"kind": "wav", "files": files})
+                self.assertEqual(result.status_code, 400)
+                self.assertNotIn(str(self.folder), result.text)
+
+    def test_single_psd_and_local_picker_boundary(self):
+        path, file = self.make("表情.psd")
+        data = {"kind": "psd", "files": [file]}
+        with patch("tachie_motion.web.finder_drop.drag_paths", return_value=[str(path)]) as read:
+            for headers in ({"Origin": self.headers["Origin"]},
+                            dict(self.headers, Origin="https://example.org")):
+                self.assertEqual(self.client.post("/drop", headers=headers, json=data).status_code, 403)
+            for files in ([], [file] * 257):
+                self.assertEqual(self.client.post("/drop", headers=self.headers,
+                    json=dict(data, files=files)).status_code, 422)
+            self.assertEqual(self.client.post("/drop", headers=self.headers,
+                json=dict(data, files=[file, file])).status_code, 400)
+            read.assert_not_called()
+            self.assertEqual(self.client.post("/drop", headers=self.headers,
+                json=data).json()["path"], str(path))
+            self.assertEqual(self.client.post("/drop", headers=self.headers,
+                json=dict(data, kind="wav")).status_code, 400)
+
+    @unittest.skipUnless(sys.platform == "darwin", "AppKit is macOS only")
+    def test_mac_file_urls_on_isolated_pasteboard(self):
+        import json
+        from tachie_motion.web import finder_drop
+        one, a = self.make("音 #1.wav")
+        two, b = self.make("e\u0301 %.wav")
+        # Use a private board, never the user's clipboard or active drag.
+        script = """ObjC.import('AppKit')
+const board = $.NSPasteboard.pasteboardWithUniqueName
+const urls = $.NSMutableArray.alloc.init
+for (const path of PATHS) urls.addObject($.NSURL.fileURLWithPath(path))
+board.writeObjects(urls)
+ObjC.unwrap(board.name)""".replace("PATHS", json.dumps([str(one), str(two)]))
+
+        def run(code):
+            return subprocess.check_output(
+                ["/usr/bin/osascript", "-l", "JavaScript", "-e", code], text=True, timeout=5,
+            ).strip()
+
+        name = run(script)
+        self.assertTrue(name)
+        try:
+            source = finder_drop._READ_PATHS.replace("$.NSPasteboardNameDrag", json.dumps(name))
+            self.assertNotIn("NSPasteboardNameDrag", source)
+            with patch.object(finder_drop, "_READ_PATHS", source):
+                response = self.client.post("/drop", headers=self.headers,
+                    json={"kind": "wav", "files": [b, a]})
+                self.assertEqual(response.json()["paths"], [str(two), str(one)])
+        finally:
+            run("ObjC.import('AppKit'); $.NSPasteboard.pasteboardWithName(" +
+                json.dumps(name) + ").releaseGlobally")
+
+    def test_same_name_size_and_timestamp_in_two_folders_is_ambiguous(self):
+        (self.folder / "other").mkdir()
+        first, item = self.make("same.wav")
+        second, _ = self.make("other/same.wav")
+        import os
+        stamp = first.stat().st_mtime_ns
+        os.utime(second, ns=(stamp, stamp))
+        with patch("tachie_motion.web.finder_drop.drag_paths", return_value=[str(first), str(second)]):
+            result = self.client.post("/drop", headers=self.headers,
+                json={"kind": "wav", "files": [item, item]})
+            self.assertEqual(result.status_code, 400)
 
 
 if __name__ == "__main__":

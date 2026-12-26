@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { CharacterProfile } from "../src/characterProfile";
 import {
-  NEXT_PROJECT_VERSION, parseNextProjectFile, reorderProjectWavs,
+  MAX_NEXT_PROJECT_BYTES, fitsProjectFile, NEXT_PROJECT_VERSION, parseNextProjectFile, reorderProjectWavs,
   resolveEffectiveLipMode, resolveWaitPreset, resolveWaitSeconds,
   serializeNextProjectFile, type NextProjectFile,
 } from "../src/multiProjectFile";
@@ -273,4 +273,14 @@ test("missing or mismatching PSD cannot be silently restored", async () => {
   expect(broken.problems).toContainEqual(expect.objectContaining({ kind: "psd", key: "alice" }));
   expect(broken.problems).toContainEqual(expect.objectContaining({ kind: "psd", key: "bob" }));
   expect(Object.keys(broken.psds)).toHaveLength(0);
+});
+
+test("production capacity counts UTF-8 bytes, formatting and trailing newline", () => {
+  const project = fixture();
+  const remaining = MAX_NEXT_PROJECT_BYTES - Buffer.byteLength(serializeNextProjectFile(project));
+  project.naming.projectName += "x".repeat(remaining);
+  expect(fitsProjectFile(project)).toBe(true);
+  project.naming.projectName += "あ";
+  expect(fitsProjectFile(project)).toBe(false);
+  expect(() => serializeNextProjectFile(project)).toThrow("大きすぎ");
 });

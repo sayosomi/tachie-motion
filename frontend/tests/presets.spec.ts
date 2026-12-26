@@ -52,6 +52,7 @@ test("preset-first list, detail ON/OFF, copy, reorder and refresh recovery", asy
 
   const secondId = await page.locator("[data-preset-id]").nth(1).getAttribute("data-preset-id");
   expect(secondId).not.toBe(firstId);
+  await page.locator("[data-preset-id]").nth(1).locator(".actions summary").click();
   await page.locator("[data-preset-id]").nth(1).getByRole("button", { name: "複製" }).click();
   await page.getByRole("button", { name: "← 一覧へ" }).click();
   await expect(page.locator("[data-preset-id]")).toHaveCount(3);
@@ -59,15 +60,19 @@ test("preset-first list, detail ON/OFF, copy, reorder and refresh recovery", asy
     (nodes) => nodes.map((node) => node.getAttribute("data-preset-id")),
   );
   expect(new Set(ids).size).toBe(3);
+  await page.locator("[data-preset-id]").nth(1).locator(".actions summary").click();
   await page.locator("[data-preset-id]").nth(1).getByRole("button", { name: "既定にする" }).click();
   await expect(page.locator("[data-preset-id]").nth(1)).toContainText("既定");
+  await page.locator("[data-preset-id]").nth(1).locator(".actions summary").click();
   await page.getByRole("button", { name: "にっこり を上へ移動" }).first().click();
   expect(await page.locator("[data-preset-id]").first().getAttribute("data-preset-id")).toBe(secondId);
 
   page.once("dialog", (dialog) => dialog.dismiss());
+  await page.locator("[data-preset-id]").first().locator(".actions summary").click();
   await page.locator("[data-preset-id]").first().getByRole("button", { name: "削除" }).click();
   await expect(page.locator("[data-preset-id]")).toHaveCount(3);
   page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("[data-preset-id]").first().locator(".actions summary").click();
   await page.locator("[data-preset-id]").first().getByRole("button", { name: "削除" }).click();
   await expect(page.locator("[data-preset-id]")).toHaveCount(2);
   await expect(page.locator("[data-preset-id]").first()).toContainText("既定");
@@ -89,6 +94,7 @@ test("small-screen preset navigation uses touch-safe up/down, utterances kept se
   await page.getByRole("button", { name: "読み込む", exact: true }).click();
   await page.getByRole("button", { name: "＋ 作成" }).click();
   await page.getByRole("button", { name: "← 一覧へ" }).click();
+  await page.locator("[data-preset-id]").nth(1).locator(".actions summary").click();
   await page.getByRole("button", { name: "新しいプリセット を上へ移動" }).click();
   await expect(page.locator("[data-preset-id]").first()).toContainText("新しいプリセット");
   await page.route("**/api/health", (route) => route.fulfill({ json: {
@@ -96,7 +102,7 @@ test("small-screen preset navigation uses touch-safe up/down, utterances kept se
   } }));
   await page.getByRole("button", { name: "セリフ", exact: true }).click();
   await expect(page.getByRole("heading", { name: "セリフ" })).toBeVisible();
-  await page.getByRole("button", { name: "プリセット", exact: true }).click();
+  await page.getByRole("button", { name: "キャラクター", exact: true }).click();
   await expect(page.locator("[data-preset-id]")).toHaveCount(2);
 });
 
@@ -233,9 +239,11 @@ test("unique names on create, duplicate and rename, with preserved stable IDs", 
   await page.getByRole("button", { name: "← 一覧へ" }).click();
 
   const originalId = await page.locator("[data-preset-id]").first().getAttribute("data-preset-id");
+  await page.locator("[data-preset-id]").first().locator(".actions summary").click();
   await page.locator("[data-preset-id]").first().getByRole("button", { name: "複製" }).click();
   await expect(page.locator("#preset-name")).toHaveValue("通常 コピー");
   await page.getByRole("button", { name: "← 一覧へ" }).click();
+  await page.locator("[data-preset-id]").first().locator(".actions summary").click();
   await page.locator("[data-preset-id]").first().getByRole("button", { name: "複製" }).click();
   await expect(page.locator("#preset-name")).toHaveValue("通常 コピー 2");
   await page.getByRole("button", { name: "← 一覧へ" }).click();
@@ -443,7 +451,7 @@ test("the reorder target is visible and arrow move works without a touch drag", 
   await page.getByRole("button", { name: "＋ 作成" }).click();
   await page.getByRole("button", { name: "← 一覧へ" }).click();
   await expect(page.getByRole("button", { name: "通常 をドラッグして並び替え" })).toHaveCount(1);
-  await expect(page.getByText("順番").first()).toBeVisible();
+  await page.locator("[data-preset-id]").nth(1).locator(".actions summary").click();
   await page.getByRole("button", { name: "新しいプリセット を上へ移動" }).click();
   await expect(page.locator("[data-preset-id]").first()).toContainText("新しいプリセット");
   await page.reload();
@@ -451,7 +459,7 @@ test("the reorder target is visible and arrow move works without a touch drag", 
 });
 
 /** Regression #35: a wide desktop must not shrink presets to narrow overlapping tiles. */
-test("desktop preset cards keep all controls beside, never on top of, the image", async ({ page }) => {
+test("desktop preset cards keep all controls below, never on top of, the image", async ({ page }) => {
   await page.route("**/api/psd", (route) => route.fulfill({ json: {
     width: 64, height: 64, fingerprint: "desktop-layout", preview: png, layers,
   }}));
@@ -469,10 +477,10 @@ test("desktop preset cards keep all controls beside, never on top of, the image"
     const body = await card.locator(".preset-card-body").boundingBox();
     expect(area && image && body).toBeTruthy();
     if (!area || !image || !body) continue;
-    expect(area.width).toBeGreaterThan(600);
-    expect(image.x + image.width).toBeLessThanOrEqual(body.x + 1);
+    expect(area.width).toBeGreaterThan(175);
+    expect(image.y + image.height).toBeLessThanOrEqual(body.y + 1);
     expect(body.x + body.width).toBeLessThanOrEqual(area.x + area.width + 1);
-    const controls = card.locator(".preset-card-body button");
+    const controls = card.locator(".preset-card-body button:visible, .preset-card-body summary");
     for (let i = 0; i < await controls.count(); i++) {
       const control = await controls.nth(i).boundingBox();
       expect(control).not.toBeNull();
@@ -495,7 +503,7 @@ test("desktop preset cards keep all controls beside, never on top of, the image"
   const pair = await page.locator(".preset-card").evaluateAll((nodes) =>
     nodes.map((node) => ({ outer: node.getBoundingClientRect().width,
       image: node.querySelector(".preset-card-image")?.getBoundingClientRect().width ?? 0 })));
-  expect(pair.every(({ outer, image }) => outer > 600 && image <= 226)).toBe(true);
+  expect(pair.every(({ outer, image }) => outer > 200 && Math.abs(image - outer) < 4)).toBe(true);
 });
 
 

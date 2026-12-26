@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
+import { chooseJson, projectPicker } from "./browserJsonOpen";
+import { useLayoutEffect, useRef, useState } from "react";
 import NativeFilePicker from "./NativeFilePicker";
-import { saveJsonFile } from "./browserJsonSave";
+import { saveJsonFile, type SaveHandle } from "./browserJsonSave";
 import {
   MAX_NEXT_PROJECT_BYTES, parseNextProjectFile, serializeNextProjectFile,
   type NextProjectFile,
@@ -20,7 +21,8 @@ type Staged = {
 };
 
 type Props = {
-  project: NextProjectFile;
+  active: boolean;
+  projectForSave: () => NextProjectFile | null;
   disabled: boolean;
   onBusyChange: (busy: boolean) => void;
   onRestore: (next: NextProjectFile) => void;
@@ -42,7 +44,7 @@ function why(error: unknown): string {
 
 /** v5-only production load/save. Legacy v4 is not supported or converted. */
 export default function ProductionProjectFiles({
-  project, disabled, onBusyChange, onRestore,
+  active, projectForSave, disabled, onBusyChange, onRestore,
 }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const operation = useRef(false);
@@ -65,14 +67,36 @@ export default function ProductionProjectFiles({
     onBusyChange(false);
   }
 
-  async function save() {
+  const savedFile = useRef<SaveHandle | null>(null);
+  useLayoutEffect(() => {
+    if (!active) return;
+    function shortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.altKey || event.shiftKey ||
+          !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s") return;
+      event.preventDefault();
+      if (!event.repeat && !event.isComposing) void save(true);
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  });
+
+  async function save(quick = false) {
+    if (disabled || operation.current) return;
+    const project = projectForSave();
+    if (!project) {
+      setStatus("");
+      setError("入力に誤りがあるため保存しませんでした。");
+      return;
+    }
     if (!begin()) return;
     try {
       // Validation is synchronous; native file picker must retain the click activation.
       const json = serializeNextProjectFile(project);
       const outcome = await saveJsonFile(
-        json, "tachie-production-project",
-        "tachie-production-project.json", "複数キャラ制作プロジェクトJSON");
+        json, projectPicker,
+        "tachie-production-project.json", "複数キャラ制作プロジェクトJSON",
+        quick ? savedFile.current : null);
+      if (outcome.status === "saved") savedFile.current = outcome.handle;
       setStatus(outcome.status === "saved"
         ? "複数キャラ制作プロジェクトを保存しました：" + outcome.filename
         : "保存をキャンセルしました。");
@@ -94,22 +118,25 @@ export default function ProductionProjectFiles({
       return;
     }
     setStage({ ...candidate, problems: [] });
-    if (!window.confirm("複数キャラ制作プロジェクトを読み込み、現在の制作画面の編集内容を置き換えますか？旧v4のセリフ画面や保存ファイルは変更しません。")) {
+    if (!window.confirm("複数キャラ制作プロジェクトを読み込み、現在の制作画面の編集内容を置き換えますか？保存ファイルは変更しません。")) {
       setStatus("読み込みをキャンセルしました。現在の編集内容は保持しています。");
       return;
     }
     // This is a pure transformation. No project state is written until ALL checks pass.
     const validated = applyProductionInspection(
       candidate.file, result, candidate.psdPaths, candidate.wavPaths);
+    savedFile.current = null;
     onRestore(validated);
     setStage(null);
     setStatus("複数キャラ制作プロジェクトを読み込みました。");
   }
 
-  async function load(file: File) {
+  async function load(source: File | Promise<File | null>) {
     if (!begin()) return;
     setStatus("");
     try {
+      const file = await source;
+      if (!file) return;
       if (file.size > MAX_NEXT_PROJECT_BYTES) {
         throw new Error("制作プロジェクトJSONが大きすぎます");
       }
@@ -150,9 +177,10 @@ export default function ProductionProjectFiles({
   return <section className="project-controls" aria-label="複数キャラ制作プロジェクトJSON">
     <div className="project-file-actions">
       <button type="button" className="secondary" disabled={disabled || busy}
+        aria-keyshortcuts="Meta+S Control+S" title="保存先を選択（⌘S / Ctrl+S で前回のJSONに保存）"
         onClick={() => { void save(); }}>制作JSONを保存</button>
       <button type="button" className="secondary" disabled={disabled || busy}
-        onClick={() => input.current?.click()}>制作JSONを読み込む</button>
+        onClick={() => { const choice = chooseJson(projectPicker, input.current); if (choice) void load(choice); }}>制作JSONを読み込む</button>
       <input ref={input} type="file" hidden id="production-project-input"
         aria-label="複数キャラ制作プロジェクトJSONファイル"
         accept=".json,application/json" disabled={disabled || busy}

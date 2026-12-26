@@ -1,3 +1,4 @@
+import { registerForProduction } from "./libraryFixtures";
 import { expect, test, type Page } from "@playwright/test";
 
 const wavPath = "/tmp/音声 e\u0301.wav";
@@ -61,8 +62,8 @@ async function delayedFinder(page: Page) {
 
 async function openProduction(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "制作（試作）" }).click();
-  await expect(page.getByRole("heading", { name: "制作プロジェクト（試作）" })).toBeVisible();
+  await page.getByRole("button", { name: "セリフ", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "セリフ" })).toBeVisible();
 }
 
 async function addWavDirect(page: Page) {
@@ -95,20 +96,22 @@ test("delayed Finder WAV response locks project edits and preserves preexisting 
   const finder = await delayedFinder(page);
   await openProduction(page);
   await addWavDirect(page);
+  await page.getByRole("navigation").getByText("設定").click();
   await page.getByRole("textbox", { name: "制作プロジェクト名" }).fill("編集済み作品");
   await page.getByRole("combobox", { name: "制作FPS" }).selectOption("60");
   await page.getByRole("textbox", { name: "共通待機秒数" }).fill("1.25");
 
+  await page.getByRole("navigation").getByText("セリフ").click();
   const choose = page.locator('section[aria-label="WAV登録"] button.picker-choose');
   await expect(choose).toBeEnabled();
   await choose.click();
   expect(await finder.started).toBe("wav");
-  await expect(page.getByRole("textbox", { name: "制作プロジェクト名" })).toBeDisabled();
-  await expect(page.getByRole("combobox", { name: "制作FPS" })).toBeDisabled();
-  await expect(page.getByRole("textbox", { name: "共通待機秒数" })).toBeDisabled();
+  await expect(page.getByLabel("制作プロジェクト名")).toBeDisabled();
+  await expect(page.getByLabel("制作FPS")).toBeDisabled();
+  await expect(page.getByLabel("共通待機秒数")).toBeDisabled();
   await expect(page.getByRole("button", { name: "制作JSONを読み込む" })).toBeDisabled();
   await expect(page.locator("#production-project-input")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "セリフ", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "キャラクター", exact: true })).toBeDisabled();
 
   finder.release({ status: "selected", path: "/tmp/選択された.wav" });
   await expect(page.locator("[data-production-wav-id]")).toHaveCount(2);
@@ -127,16 +130,18 @@ test("delayed WAV Finder blocks project replacement until selection finishes", a
   const finder = await delayedFinder(page);
   await openProduction(page);
   await addWavDirect(page);
+  await page.getByRole("navigation").getByText("設定").click();
   await page.getByRole("textbox", { name: "制作プロジェクト名" }).fill("旧作品");
   const original = await save(page);
   const newProject = { ...original, naming: { ...original.naming,
     projectName: "読み込んだ作品" } };
+  await page.getByRole("navigation").getByText("セリフ").click();
   const choose = page.locator('section[aria-label="WAV登録"] button.picker-choose');
   await choose.click();
   expect(await finder.started).toBe("wav");
   await expect(page.getByRole("button", { name: "制作JSONを読み込む" })).toBeDisabled();
   await expect(page.locator("#production-project-input")).toBeDisabled();
-  await expect(page.getByRole("textbox", { name: "制作プロジェクト名" })).toBeDisabled();
+  await expect(page.getByLabel("制作プロジェクト名")).toBeDisabled();
   finder.release({ status: "selected", path: "/tmp/delayed.wav" });
   await expect(page.locator("[data-production-wav-id]")).toHaveCount(2);
   page.once("dialog", (dialog) => { void dialog.accept(); });
@@ -177,10 +182,7 @@ test("change-point add button is disabled at the shared 2048-point limit", async
       base: layers.map(({ path, visible }) => ({ path, visible })),
     }] },
   };
-  await page.locator("#production-character-input").setInputFiles({
-    name: "character.json", mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(profile)),
-  });
+  await registerForProduction(page, "a", "A", profile);
   await expect(page.locator("[data-production-character]")).toHaveCount(1);
   await addWavDirect(page);
   const snapshot = await save(page);

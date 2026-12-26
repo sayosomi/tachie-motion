@@ -42,26 +42,28 @@ export function addProductionCharacter(
   });
 }
 
-export function addProductionWav(
-  project: NextProjectFile, entry: SharedProjectWav,
+export function addProductionWavs(
+  project: NextProjectFile, entries: SharedProjectWav[],
 ): NextProjectFile {
   return checkedProductionEdit({
     ...project,
-    wavs: [...project.wavs, entry],
-    selectedWavId: entry.id,
+    wavs: [...project.wavs, ...entries],
+    selectedWavId: entries[0].id,
     characters: project.characters.map((character) => ({
       ...character,
-      animations: [...character.animations, {
+      animations: [...character.animations, ...entries.map(entry => ({
         wavId: entry.id,
         presetId: character.profile.collection.defaultId!,
         presetChanges: [], lipModeOverride: null,
-      }],
+      }))],
     })),
   });
 }
 
+// Removal is validated once by the workspace edit handler, which reports
+// incomplete project settings and keeps the original entries on failure.
 export function removeProductionWav(project: NextProjectFile, wavId: string): NextProjectFile {
-  return checkedProductionEdit({
+  return {
     ...project,
     wavs: project.wavs.filter((wav) => wav.id !== wavId),
     selectedWavId: project.selectedWavId === wavId ? null : project.selectedWavId,
@@ -70,16 +72,16 @@ export function removeProductionWav(project: NextProjectFile, wavId: string): Ne
       animations: character.animations.filter((entry) => entry.wavId !== wavId),
       waitOverrides: character.waitOverrides.filter((entry) => entry.wavId !== wavId),
     })),
-  });
+  };
 }
 
 export function removeProductionCharacter(project: NextProjectFile, id: string): NextProjectFile {
-  return checkedProductionEdit({
+  return {
     ...project,
     wavs: project.wavs.map((wav) => wav.speakerId === id ?
       { ...wav, speakerId: null, speakerManual: false } : wav),
     characters: project.characters.filter((character) => character.id !== id),
-  });
+  };
 }
 
 /** On approved replacement, keep newly inspected paths and WAV identities. */
