@@ -14,17 +14,20 @@ function read() {
   catch { return null; }
 }
 
-export function useProductionLibrary(active: boolean, characters: ProductionCharacter[]) {
+export function useProductionLibrary(active: boolean, characters: ProductionCharacter[], settings: boolean) {
   const [snapshot, setSnapshot] = useState<CatalogSnapshot | null>(null);
   useLayoutEffect(() => {
     if (!active) { setSnapshot(null); return; }
-    setSnapshot(read());
+    // Same-window saves (including first registration on leaving settings)
+    // do not emit storage events. Preserve identity for unchanged PSD checks.
+    const next = read();
+    setSnapshot(old => old?.raw === next?.raw ? old : next);
     function refresh(event: StorageEvent) {
       if (!event.key || event.key === CHARACTER_DRAFT_CATALOG_KEY) setSnapshot(read());
     }
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
-  }, [active]);
+  }, [active, settings]);
   const groups = snapshot?.catalog.groups ?? [];
   const available = groups.filter(g => g.draft?.collection.defaultId && !characters.some(c => c.id === g.id));
   return { snapshot, groups, available };

@@ -1,5 +1,9 @@
 # Architecture proposal
 
+## 3タブとファイル選択履歴（D42・#77）
+
+「セリフ」と「設定」は同じProductionWorkspaceと保存ハンドルを共有する。瞬き時間はキャラ編集側の排他制御下で保存する。PSD／WAV／出力先には用途別のlocalStorageからinitial_dirを渡す。JSONの読み書きは種類ごとに同じFile System Access APIのidを使い、非対応の読込はfile inputを使う。
+
 ## 制作JSONの書き出し先と保存キー（D41）
 
 制作v5のトップレベルに任意の outputDir（絶対パス、未指定は省略または空文字）を格納する。JSONの書込ハンドルはメモリだけに保持し、読込確定時に破棄する。

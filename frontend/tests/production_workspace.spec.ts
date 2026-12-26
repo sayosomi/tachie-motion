@@ -72,8 +72,8 @@ async function setup(page: Page): Promise<Mock> {
 
 async function start(page: Page) {
   await page.goto("/");
-  await page.getByRole("button", { name: "制作", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "制作プロジェクト" })).toBeVisible();
+  await page.getByRole("button", { name: "セリフ", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "セリフ" })).toBeVisible();
 }
 
 async function addCharacter(page: Page, path: string, prefix: string, name: string) {
@@ -112,12 +112,11 @@ test("production UI saves and restores two characters with shared ordered WAVs a
   await addCharacter(page, secondPsd, "b", "ぼぶ");
   await addWav(page);
   await addWav(page);
-  await page.locator(".shared summary").click();
+  await page.getByRole("navigation").getByText("設定").click();
   await page.getByRole("textbox", { name: "制作プロジェクト名" }).fill("作品");
   await page.getByRole("textbox", { name: "共通待機秒数" }).fill("1.25");
   await page.getByRole("combobox", { name: "制作FPS" }).selectOption("60");
   await page.getByRole("combobox", { name: "書き出し解像度" }).selectOption("quarter");
-  await page.locator(".opening summary").click();
   await page.getByRole("textbox", { name: "冒頭の個別秒数" }).fill("0.5");
   await page.getByRole("textbox", { name: "冒頭の個別秒数" }).press("Tab");
 
@@ -128,6 +127,7 @@ test("production UI saves and restores two characters with shared ordered WAVs a
 
   await page.getByRole("combobox", { name: "冒頭プリセット: " + charIds[0] })
     .selectOption("a-happy");
+  await page.getByRole("navigation").getByText("セリフ").click();
   await page.getByRole("textbox", { name: "個別秒数: " + ids[0] }).fill("2.25");
   await page.getByRole("textbox", { name: "個別秒数: " + ids[0] }).press("Tab");
   await page.getByRole("combobox", { name: "話者: " + ids[0] }).selectOption(charIds[0]);
@@ -174,7 +174,7 @@ test("production UI saves and restores two characters with shared ordered WAVs a
   ]);
 
   await page.reload();
-  await page.getByRole("button", { name: "制作", exact: true }).click();
+  await page.getByRole("button", { name: "セリフ", exact: true }).click();
   await expect(page.locator("[data-production-wav-id]")).toHaveCount(0);
   page.once("dialog", (dialog) => { void dialog.accept(); });
   await load(page, snapshot);
@@ -182,14 +182,14 @@ test("production UI saves and restores two characters with shared ordered WAVs a
     .toBeVisible();
   await expect(page.locator("[data-production-wav-id]")).toHaveCount(2);
   await expect(page.locator("[data-production-character]")).toHaveCount(2);
-  await page.locator(".shared summary").click();
+  await page.getByRole("navigation").getByText("設定").click();
   await expect(page.getByRole("combobox", { name: "制作FPS" })).toHaveValue("60");
   await expect(page.getByRole("combobox", { name: "書き出し解像度" })).toHaveValue("quarter");
   const roundtrip = await save(page);
   expect(roundtrip.openingWait).toEqual(snapshot.openingWait);
   expect(roundtrip.wavs).toEqual(snapshot.wavs);
   expect(roundtrip.characters).toEqual(snapshot.characters);
-  await expect(page.getByRole("button", { name: "セリフ", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("navigation").getByRole("button")).toHaveText(["キャラクター", "セリフ", "設定"]);
   await expect(page.locator("[data-utterance-id]")).toHaveCount(0);
 });
 
@@ -202,7 +202,7 @@ test("same-ID v5 restore replaces a previously edited character name without sta
   const id = await page.locator("[data-production-character]").first()
     .getAttribute("data-production-character");
   expect(id).not.toBeNull();
-  await page.locator(".cast summary").click();
+  await page.getByRole("navigation").getByText("設定").click();
   const name = page.getByRole("textbox", { name: "キャラ名: " + id });
   const original = await save(page);
   expect(original.characters[0].name).toBe("あんこ");
@@ -236,7 +236,7 @@ test("invalid production character name reverts to the stored value and cannot l
   await addCharacter(page, secondPsd, "b", "ぼぶ");
   const original = await save(page);
   const id = original.characters[0].id;
-  await page.locator(".cast summary").click();
+  await page.getByRole("navigation").getByText("設定").click();
   const name = page.getByRole("textbox", { name: "キャラ名: " + id });
 
   await name.fill("    ");
@@ -393,8 +393,8 @@ test("waveform failures leave timing editable and rejected waits revert to commi
   await page.getByRole("button", { name: "再生", exact: true }).click();
   await expect(page.getByText(/音声の再生に失敗/)).toBeVisible();
   await expect(page.locator(".wav-waveform")).toHaveCount(0);
-  await page.locator(".opening summary").click();
   for (const name of [/^個別秒数:/, /^冒頭の個別秒数/]) {
+    await page.getByRole("navigation").getByText(name.source.includes("個別秒数") && !name.source.includes("冒頭") ? "セリフ" : "設定").click();
     const input = page.getByRole("textbox", { name });
     await input.fill("1.25");
     await input.press("Tab");
@@ -458,7 +458,7 @@ test("production exports current WAV order to a separately selected directory", 
     submitted = route.request().postDataJSON();
     return route.fulfill({ json: { otio: "/tmp/new/project.otio", movies: 1, waits: 1, rendered: 0, reused: 2 } });
   });
-  await page.locator(".production-export > summary").click();
+  await page.getByRole("navigation").getByText("設定").click();
   await page.locator("#production-output-advanced summary").click();
   await page.locator("#production-output").fill("/tmp");
   await page.getByRole("button", { name: "全員分を書き出す" }).click();
@@ -486,9 +486,10 @@ test("production shows live progress until publication completes", async ({ page
   await page.route("**/api/export-progress/*", route => route.fulfill({ json: {
     percent: 56, stage: "2/3　あんこ · WAV 1/1　映像", frames: 15, frame_total: 30,
   } }));
-  await page.locator(".production-export > summary").click();
+  await page.getByRole("navigation").getByText("設定").click();
   await page.locator("#production-output-advanced summary").click();
   await page.locator("#production-output").fill("/tmp");
+  await page.getByRole("navigation").getByText("セリフ").click();
   await page.getByRole("button", { name: "全員分を書き出す" }).click();
   try {
     await expect(page.getByRole("progressbar")).toHaveAttribute("value", "56");
@@ -502,7 +503,7 @@ test("production shortcut writes the current folder and resets its file handle o
   await setup(page);
   await start(page);
   const probe = () => page.evaluate(() => (window as Window & { __productionProbe: Probe }).__productionProbe);
-  await page.locator(".production-export > summary").click();
+  await page.getByRole("navigation").getByText("設定").click();
   await page.locator("#production-output-advanced summary").click();
   const folder = page.locator("#production-output");
   await folder.fill("/tmp/映像 A");
@@ -537,11 +538,11 @@ test("shortcut commits focused production inputs and refuses invalid drafts", as
   await addCharacter(page, firstPsd, "a", "あんこ");
   await addWav(page);
   await save(page);
-  await page.locator(".cast summary").click();
-  await page.locator(".opening summary").click();
+  await page.getByRole("navigation").getByText("設定").click();
   const saved = () => page.evaluate(() => (window as Window & { __productionProbe: Probe }).__productionProbe.saved);
   let count = 1;
   for (const [name, value] of [[/^キャラ名:/, "更新"], [/^個別秒数:/, "1.25"], [/^冒頭の個別秒数/, "2"]] as const) {
+    await page.getByRole("navigation").getByText(name.source.includes("個別秒数") && !name.source.includes("冒頭") ? "セリフ" : "設定").click();
     const input = page.getByRole("textbox", { name });
     await input.fill(value);
     await input.press("Meta+s");
@@ -551,6 +552,7 @@ test("shortcut commits focused production inputs and refuses invalid drafts", as
   expect(result.characters[0].name).toBe("更新");
   expect(result.openingWait.secondsOverride).toBe("2");
   expect(result.wavs[0].waitSecondsOverride).toBe("1.25");
+  await page.getByRole("navigation").getByText("セリフ").click();
   const bad = page.getByRole("textbox", { name: /^個別秒数:/ });
   await bad.fill("abc");
   await bad.press("Control+s");

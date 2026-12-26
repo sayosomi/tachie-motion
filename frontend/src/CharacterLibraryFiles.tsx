@@ -1,3 +1,4 @@
+import { chooseJson, libraryPicker } from "./browserJsonOpen";
 import ActionMenu from "./ActionMenu";
 import { useRef, useState } from "react";
 import { saveJsonFile } from "./browserJsonSave";
@@ -20,17 +21,19 @@ export default function CharacterLibraryFiles(props: Props) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  async function run(file?: File) {
+  async function run(file?: File | Promise<File | null>) {
     if (props.disabled || !props.begin(!file)) return;
     setAction(file ? "load" : "save");
     setMessage("");
     setError("");
     try {
       if (file) {
-        if (props.restore(await readLibrary(file))) setMessage("全キャラ設定を読み込みました。");
+        const selected = await file;
+        if (!selected) return;
+        if (props.restore(await readLibrary(selected))) setMessage("全キャラ設定を読み込みました。");
       } else {
         const catalog = props.snapshot();
-        const result = await saveJsonFile(serializeLibrary(catalog), "tachie-character-library",
+        const result = await saveJsonFile(serializeLibrary(catalog), libraryPicker,
           "tachie-characters.json", "全キャラ設定JSON");
         if (result.status === "saved") {
           try { props.onSaved(catalog); }
@@ -60,7 +63,7 @@ export default function CharacterLibraryFiles(props: Props) {
         <button type="button" className="secondary" disabled={props.disabled || !!action || !props.canSave}
           onClick={() => void run()}>{action === "save" ? "保存中…" : "全キャラを保存"}</button>
         <button type="button" className="secondary" disabled={props.disabled || !!action}
-          onClick={() => input.current?.click()}>{action === "load" ? "照合中…" : "全キャラを読み込む"}</button>
+          onClick={() => { const choice = chooseJson(libraryPicker, input.current); if (choice) void run(choice); }}>{action === "load" ? "照合中…" : "全キャラを読み込む"}</button>
       </ActionMenu>
       <input ref={input} id="character-profile-file" type="file" hidden
           accept=".json,application/json" disabled={props.disabled || !!action}

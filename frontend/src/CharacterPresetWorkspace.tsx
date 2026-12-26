@@ -9,9 +9,10 @@ import {
   updateCharacterDraftGroup, type CatalogSnapshot, type CharacterDraftCatalog,
 } from "./characterDraftCatalog";
 
-export type CharacterEditorHandle = { confirmLeave: () => boolean };
+export type CharacterEditorHandle = { confirmLeave: (register: boolean) => boolean };
 
 type Props = {
+  settings: boolean;
   ref: Ref<CharacterEditorHandle>;
   onSaving: (saving: boolean) => void;
   onRestoring: (pending: boolean) => void;
@@ -154,17 +155,18 @@ export default function CharacterPresetWorkspace(props: Props) {
   }
 
   useImperativeHandle(props.ref, () => ({
-    confirmLeave() {
+    confirmLeave(register) {
       if (!confirmDiscardPendingName()) return false;
+      setForm(null);
       // A first PSD opened directly also needs a stable ID for speaker assignment.
-      if (snapshot?.raw === null && !initial.pending && initial.draft?.collection.defaultId) {
+      if (register && snapshot?.raw === null && !initial.pending && initial.draft?.collection.defaultId) {
         try {
           commit(librarySnapshot());
         } catch (failure) {
           setError(message(failure));
           return window.confirm(`キャラを自動登録できませんでした。
 ${message(failure)}
-このキャラを追加せずに制作へ移りますか？`);
+このキャラを追加せずにセリフへ移りますか？`);
         }
       }
       return true;
@@ -248,8 +250,8 @@ ${message(failure)}
     return true;
   }
 
-  return <div className="studio">
-    <section className="panel character-preset-groups" aria-label="キャラクター切替">
+  return <div className={props.settings ? "app timing-settings" : "studio"}>
+    {!props.settings && <section className="panel character-preset-groups" aria-label="キャラクター切替">
       <div className="panel-heading">
         <h2>キャラクター</h2>
         <div className="input-row">
@@ -284,8 +286,13 @@ ${message(failure)}
       {error && <p role="alert" className="hint warning">{error}</p>}
       {access === "ready" && !scope && !form &&
         <p className="hint">「＋ キャラ追加」で名前を登録してから、キャラごとにPSDを読み込めます。</p>}
-    </section>
-    {access === "ready" && snapshot && <CharacterLibraryFiles
+    </section>}
+    {props.settings && <><h2>キャラクター共通の瞬き　{selected?.name}</h2>
+      <p className="hint">「キャラクター」で選択したキャラの時間を変更します。すでに出演中のキャラには自動反映されません。</p></>}
+    {props.settings && error && <p role="alert">{error}</p>}
+    {props.settings && access === "loading" && <p>キャラクターを確認中…</p>}
+    {props.settings && !scope && snapshot?.raw !== null && <p>キャラクターでPSDを登録してください。</p>}
+    {!props.settings && access === "ready" && snapshot && <CharacterLibraryFiles
       disabled={!!form || (snapshot.raw === null && initial.pending)}
       canSave={!!snapshot.catalog.groups.length || !!initial.draft}
       begin={saving => {
@@ -298,7 +305,7 @@ ${message(failure)}
       finish={saving => { fileLock.current = false; setFileBusy(false); if (saving) props.onSaving(false); }}
       snapshot={librarySnapshot} onSaved={registerFirstSaved} restore={replaceLibrary} />}
     {access === "ready" && (scope || snapshot?.raw === null) &&
-      <PresetWorkspace key={scopeGeneration}
+      <PresetWorkspace settings={props.settings} key={scopeGeneration}
       onInitialRegistration={snapshot?.raw === null ? reportInitial : undefined}
       characterName={selected?.name}
       characterId={scope ?? null} draftStore={draftStore} />}

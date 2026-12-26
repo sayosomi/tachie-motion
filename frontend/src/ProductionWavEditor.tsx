@@ -4,7 +4,7 @@ import ProductionMatrix, { type Speakers } from "./ProductionMatrix";
 import ProductionAudio from "./ProductionAudio";
 import {
   type CharacterWavAnimation, type NextProjectFile,
-  resolveWaitPreset, resolveWaitSeconds,
+  resolveWaitPreset,
 } from "./multiProjectFile";
 import { wavFilename } from "./utteranceItems";
 import { MAX_PRESET_CHANGE_POINTS } from "./presetChangePoints";
@@ -51,58 +51,7 @@ export default function ProductionWavEditor({ active, speakers, project, disable
     });
   }
 
-  function setOpeningEnabled(enabled: boolean) {
-    onEdit({
-      ...project,
-      openingWait: { ...project.openingWait,
-        enabled, secondsOverride: enabled ? project.openingWait.secondsOverride : null },
-      characters: enabled ? project.characters : project.characters.map((character) =>
-        ({ ...character, openingWaitPresetId: null })),
-    });
-  }
-
   return <section aria-label="共通WAVとキャラ別設定">
-    <details className="opening">
-      <summary>冒頭の待機　<small>{project.openingWait.enabled ? resolveWaitSeconds(project, null) + " 秒" : "なし"}</small></summary>
-      <label><input type="checkbox" aria-label="冒頭のセリフ間隔あり"
-        checked={project.openingWait.enabled} disabled={disabled}
-        onChange={(event) => setOpeningEnabled(event.target.checked)} />冒頭に待機を入れる</label>
-      {project.openingWait.enabled && <>
-        <div className="input-row">
-          <span>秒数：{resolveWaitSeconds(project, null)}秒</span>
-          <label title="個別秒数">
-            <input aria-label="冒頭の個別秒数" inputMode="decimal" disabled={disabled}
-              key={project.openingWait.secondsOverride ?? "opening-default"}
-              defaultValue={project.openingWait.secondsOverride ?? ""}
-              placeholder="基本値を使用" onBlur={({ currentTarget: input }) => {
-                if (!onEdit({
-                  ...project, openingWait: { ...project.openingWait, secondsOverride: input.value || null },
-                })) input.value = project.openingWait.secondsOverride ?? "";
-              }} />
-          </label>
-          <button type="button" className="secondary" disabled={disabled ||
-            project.openingWait.secondsOverride === null}
-            onClick={() => onEdit({ ...project, openingWait: {
-              ...project.openingWait, secondsOverride: null } })}>
-            基本値に戻す（冒頭）
-          </button>
-        </div>
-        {project.characters.map((character) => <label key={character.id}>
-          {character.name} の冒頭プリセット
-          <select aria-label={"冒頭プリセット: " + character.id} disabled={disabled}
-            value={character.openingWaitPresetId ?? ""}
-            onChange={(event) => onEdit({ ...project,
-              characters: project.characters.map((entry) =>
-                entry.id === character.id ?
-                  { ...entry, openingWaitPresetId: event.target.value || null } : entry),
-            })}>
-            <option value="">キャラ既定に連動</option>
-            {character.profile.collection.items.map((preset) =>
-              <option key={preset.id} value={preset.id}>{preset.name}</option>)}
-          </select>
-        </label>)}
-      </>}
-    </details>
     {!!project.wavs.length && <ProductionMatrix speakers={speakers} project={project} disabled={disabled}
       characterId={focused?.id} onSelectWav={onSelectWav} onEdit={onEdit} onFocusCharacter={setCharacterId}
       onPreset={(wavId, id, presetId) => {

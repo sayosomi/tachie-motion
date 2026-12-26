@@ -3,6 +3,8 @@ import NativeFilePicker from "./NativeFilePicker";
 import { serializeNextProjectFile, type NextProjectFile } from "./multiProjectFile";
 
 type Props = {
+  settings: boolean;
+  openSettings: () => void;
   project: NextProjectFile;
   disabled: boolean;
   setFolder: (path: string) => void;
@@ -10,7 +12,7 @@ type Props = {
   finish: () => void;
 };
 
-export default function ProductionExport({ project, disabled, begin, finish, setFolder }: Props) {
+export default function ProductionExport({ settings, openSettings, project, disabled, begin, finish, setFolder }: Props) {
   const folder = project.outputDir ?? "";
   const [token, setToken] = useState("");
   const running = !!token;
@@ -66,8 +68,9 @@ export default function ProductionExport({ project, disabled, begin, finish, set
       finish();
     }
   }
-  return <details className="production-export">
-    <summary>Resolve用に書き出す</summary>
+  return <section className="production-export panel">
+    {settings ? <>
+    <h2>Resolve用の書き出し</h2>
     <div className="input-row">
       <label>書き出すキャラ
         <select disabled={disabled} value={actor?.id ?? ""} onChange={e => setActorId(e.target.value)}>
@@ -86,10 +89,14 @@ export default function ProductionExport({ project, disabled, begin, finish, set
       "すべての対象MOVを新しく生成します。"} 保存先の「{project.naming.projectName}」フォルダ内で、対象のMOVとOTIOを更新します。</p>
     <NativeFilePicker id="production-output" kind="output_dir" label="保存先" value={folder}
       onChange={setFolder} onSelected={setFolder} disabled={disabled} onPickStart={begin} onPickFinish={finish} />
-    <button type="button" disabled={disabled || !count || !folder.trim()} onClick={() => void render()}>
+    </> : <button type="button" className="secondary" disabled={disabled}
+      onClick={openSettings}>{folder ? "書き出し設定" : "設定で保存先を選ぶ"}</button>}
+    {folder && <small title={folder}>{folder.replace(/\/+$/, "")}/{project.naming.projectName}
+      {!settings && (reuse ? "　変更分のみ" : "　全件生成")}</small>}
+    <button type="button" className="primary" disabled={disabled || !count || !folder.trim()} onClick={() => void render()}>
       {running ? "書き出し中…" : actor ? actor.name + "を書き出す" : "全員分を書き出す"}
     </button>
-    {!count && <small>　出演キャラとWAVを登録してください。</small>}
+    {!count && !folder && <small>出演キャラとWAVを登録してください。</small>}
     {running && <div className="production-progress">
       <strong>{progress?.percent ?? 0}%</strong>
       <progress aria-label="書き出し進捗" value={progress?.percent ?? 0} max={100} />
@@ -98,5 +105,5 @@ export default function ProductionExport({ project, disabled, begin, finish, set
     </div>}
     {result && <p role="status">{result}</p>}
     {error && <p role="alert" className="warning">{error}</p>}
-  </details>;
+  </section>;
 }

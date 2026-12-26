@@ -166,7 +166,7 @@ test("repeated clicks during Save cannot open multiple dialogs", async ({ page }
   });
   await page.locator(".character-profile-actions summary").click();
   await expect(page.getByRole("button", { name: "保存中…" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "制作", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "セリフ", exact: true })).toBeDisabled();
   await page.evaluate(() => {
     (window as Window & { __profileSaveProbe: SaveProbe }).__profileSaveProbe.releaseWrite?.();
   });
@@ -186,6 +186,7 @@ test("character JSON controls are paired buttons without duplicate native picker
   await expect(section.getByRole("button", { name: "全キャラを読み込む" })).toBeVisible();
   await expect(section.locator("#character-profile-file")).toBeHidden();
 
+  await page.evaluate(() => Object.defineProperty(window, "showOpenFilePicker", { value: undefined }));
   const chooserPromise = page.waitForEvent("filechooser");
   await section.getByRole("button", { name: "全キャラを読み込む" }).click();
   const chooser = await chooserPromise;

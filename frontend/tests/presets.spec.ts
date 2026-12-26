@@ -100,8 +100,8 @@ test("small-screen preset navigation uses touch-safe up/down, utterances kept se
   await page.route("**/api/health", (route) => route.fulfill({ json: {
     ok: true, default_output_dir: "/tmp",
   } }));
-  await page.getByRole("button", { name: "制作", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "制作プロジェクト" })).toBeVisible();
+  await page.getByRole("button", { name: "セリフ", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "セリフ" })).toBeVisible();
   await page.getByRole("button", { name: "キャラクター", exact: true }).click();
   await expect(page.locator("[data-preset-id]")).toHaveCount(2);
 });

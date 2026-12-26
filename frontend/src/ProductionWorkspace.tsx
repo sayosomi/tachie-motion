@@ -6,12 +6,12 @@ import { useLayoutEffect, useRef, useState } from "react";
 import ProductionLibrary, { useProductionLibrary } from "./ProductionLibrary";
 import type { CatalogSnapshot } from "./characterDraftCatalog";
 import NativeFilePicker from "./NativeFilePicker";
-import ProductionCharacterNameField from "./ProductionCharacterNameField";
+import ProductionSettings from "./ProductionSettings";
 import ProductionProjectFiles from "./ProductionProjectFiles";
 import ProductionWavEditor from "./ProductionWavEditor";
 import {
   addProductionWavs, checkedProductionEdit,
-  initialProductionProject, removeProductionCharacter,
+  initialProductionProject,
 } from "./multiProjectEditing";
 import { fitsProjectFile, type NextProjectFile } from "./multiProjectFile";
 import type { WavData } from "./utteranceItems";
@@ -36,10 +36,10 @@ function withSpeaker(project: NextProjectFile, wavId: string, speakerId: string 
 }
 
 export default function ProductionWorkspace({
-  onProjectBusyChange, active,
-}: { active: boolean; onProjectBusyChange: (busy: boolean) => void }) {
+  onProjectBusyChange, active, settings, openSettings,
+}: { active: boolean; settings: boolean; openSettings: () => void; onProjectBusyChange: (busy: boolean) => void }) {
   const [project, setProject] = useState<NextProjectFile>(initialProductionProject);
-  const library = useProductionLibrary(active, project.characters);
+  const library = useProductionLibrary(active, project.characters, settings);
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
   // Successful JSON import starts a new project generation. A Finder reply
@@ -215,7 +215,7 @@ export default function ProductionWorkspace({
 
   return <main className="app utterance-workspace production-workspace">
     <div className="production-title">
-      <h1>制作プロジェクト <small>v5</small></h1>
+      <h1>{settings ? "設定" : "セリフ"} <small>{project.naming.projectName}</small></h1>
     <ProductionProjectFiles active={active} projectForSave={projectForSave} disabled={busy}
       onBusyChange={lock} onRestore={(next) => {
         projectEpoch.current++;
@@ -225,99 +225,18 @@ export default function ProductionWorkspace({
         setStatus("");
       }} />
 
-    <ProductionExport key={projectEpoch.current} project={project} disabled={busy}
+    </div>
+    <ProductionExport settings={settings} openSettings={openSettings} key={projectEpoch.current} project={project} disabled={busy}
       setFolder={outputDir => setProject(current => ({ ...current, outputDir }))}
       begin={begin} finish={() => lock(false)} />
+    <div hidden={!settings}>
+      <ProductionSettings key={projectEpoch.current} project={project} busy={busy}
+        setProject={setProject} edit={edit} />
     </div>
-    <details className="shared">
-      <summary>制作設定　<small>{project.naming.projectName}　·　{project.fps} fps　·　間隔 {project.waitSeconds} 秒</small></summary>
-
-      <div className="input-row">
-        <label>プロジェクト名
-          <input aria-label="制作プロジェクト名" disabled={busy}
-            value={project.naming.projectName}
-            onChange={(event) => setProject((current) => ({
-              ...current, naming: { ...current.naming, projectName: event.target.value },
-            }))} />
-        </label>
-        <label>FPS
-          <select aria-label="制作FPS" disabled={busy} value={project.fps}
-            onChange={(event) => edit({ ...project,
-              fps: Number(event.target.value) as NextProjectFile["fps"] })}>
-            <option value={24}>24</option>
-            <option value={30}>30</option>
-            <option value={60}>60</option>
-          </select>
-        </label>
-        <label>基本セリフ間隔（秒）
-          <input aria-label="共通待機秒数" disabled={busy}
-            inputMode="decimal" value={project.waitSeconds}
-            onChange={(event) => setProject((current) => ({
-              ...current, waitSeconds: event.target.value,
-            }))} />
-        </label>
-        <label>書き出し解像度
-          <select aria-label="書き出し解像度" disabled={busy}
-            value={project.exportResolution}
-            onChange={(event) => edit({
-              ...project,
-              exportResolution: event.target.value as NextProjectFile["exportResolution"],
-            })}>
-            <option value="original">原寸</option>
-            <option value="half">1/2</option>
-            <option value="quarter">1/4</option>
-          </select>
-        </label>
-      </div>
-    </details>
-
+    <div hidden={settings} className="dialogue-content">
     <section className="project-edit-section" aria-label="キャラクター設定">
       <h2>出演キャラ <small>{project.characters.length}</small></h2>
       {active && <ProductionLibrary library={library} busy={busy} characters={project.characters} onAdd={addRegistered} />}
-      {!!project.characters.length && <details className="cast">
-        <summary>キャラ名・既定プリセット・登録の管理</summary>
-      {project.characters.map((character) => <div key={character.id}
-        data-production-character={character.id}>
-        <div className="input-row">
-          <label>キャラ名
-            <ProductionCharacterNameField
-              key={projectEpoch.current + ":" + character.id}
-              characterId={character.id} name={character.name} disabled={busy}
-              onCommit={(name) => edit({
-                ...project, characters: project.characters.map((entry) =>
-                  entry.id === character.id ? { ...entry, name } : entry),
-              })} />
-          </label>
-          <label>既定プリセット
-            <select aria-label={"既定プリセット: " + character.id}
-              value={character.profile.collection.defaultId ?? ""}
-              disabled={busy}
-              onChange={(event) => edit({
-                ...project,
-                characters: project.characters.map((entry) =>
-                  entry.id === character.id ? {
-                    ...entry, profile: {
-                      ...entry.profile, collection: {
-                        ...entry.profile.collection, defaultId: event.target.value,
-                      },
-                    },
-                  } : entry),
-              })}>
-              {character.profile.collection.items.map((preset) =>
-                <option key={preset.id} value={preset.id}>{preset.name}</option>)}
-            </select>
-          </label>
-          <button type="button" className="secondary" disabled={busy}
-            aria-label={"キャラ登録を削除: " + character.id}
-            onClick={() => {
-              if (window.confirm("このキャラの演出設定を削除しますか？参照するWAVの話者は「キャラなし」になります。元PSD・JSONは削除しません。")) {
-                edit(removeProductionCharacter(project, character.id));
-              }
-            }}>登録を削除</button>
-        </div>
-        <p className="hint">{character.profile.source.path}</p>
-      </div>)}
-      </details>}
     </section>
 
     <section className="project-edit-section" aria-label="WAV登録">
@@ -334,12 +253,13 @@ export default function ProductionWorkspace({
         未割り当ての話者を判定（{pendingSpeakers.length}件）
       </button>}
     </section>
-    <ProductionWavEditor speakers={{ available: library.available, assign }} active={active} key={projectEpoch.current} project={project} disabled={busy}
+    <ProductionWavEditor speakers={{ available: library.available, assign }} active={active && !settings} key={projectEpoch.current} project={project} disabled={busy}
       onSelectWav={id => {
         // Focus can follow a wait field's blur in the same render batch.
         if (!locked.current) setProject(latest => latest.wavs.some(w => w.id === id)
           ? { ...latest, selectedWavId: id } : latest);
       }} onEdit={edit} />
+    </div>
     {status && <p role="status" className="hint">{status}</p>}
     {error && <p role="alert" className="hint warning">{error}</p>}
   </main>;

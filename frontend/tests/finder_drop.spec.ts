@@ -45,7 +45,7 @@ async function drop(page: Page, names: string[]) {
 
 test("Finder accepts multiple WAVs and drop appends all in reported order without uploading", async ({ page }) => {
   const calls = await setup(page);
-  await page.getByRole("navigation").getByText("制作").click();
+  await page.getByRole("navigation").getByText("セリフ").click();
   await page.locator(".picker-choose:visible").click();
   const rows = page.locator("[data-production-wav-id]");
   await expect(rows).toHaveCount(2);
@@ -72,7 +72,7 @@ test("PSD drop only targets active character editor, one file at a time", async 
     fingerprint: "1000:2000", width: 64, height: 64,
     layers: [{ path: "0", name: "顔", kind: "pixel", visible: true, effective_visible: true, bbox: [0,0,64,64] }],
   } }));
-  await page.getByRole("navigation").getByText("制作").click();
+  await page.getByRole("navigation").getByText("セリフ").click();
   await page.getByRole("navigation").getByText("キャラクター").click();
   await drop(page, ["a.psd", "b.psd"]);
   await expect(page.getByText(/1キャラにつき/)).toBeVisible();

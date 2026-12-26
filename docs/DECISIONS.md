@@ -49,6 +49,7 @@ These decisions are carried from product planning. Changes require an explicit p
 | D39 | 利用者指定によりD32の静止画待機を変更。待機も瞬き可能な透過MOVにする。話者別音声トラック、キャラ別出力、変更分だけの再生成に対応し、順序のみの変更はOTIOだけを更新する。 |
 | D40 | 利用者指定により同じフォルダへ変更分を上書きし、書き出し中の進捗を表示する。 |
 | D41 | 利用者指定により制作JSONに書き出し先を保存し、制作画面で保存ショートカットに対応する。 |
+| D42 | 利用者指定によりD38の制作v5を「セリフ」と呼び、設定を独立タブに集約する。ファイル選択の開始場所は用途ごとに記憶する。 |
 
 ## Unresolved decisions / validation
 

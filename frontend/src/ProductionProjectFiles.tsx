@@ -1,3 +1,4 @@
+import { chooseJson, projectPicker } from "./browserJsonOpen";
 import { useLayoutEffect, useRef, useState } from "react";
 import NativeFilePicker from "./NativeFilePicker";
 import { saveJsonFile, type SaveHandle } from "./browserJsonSave";
@@ -92,7 +93,7 @@ export default function ProductionProjectFiles({
       // Validation is synchronous; native file picker must retain the click activation.
       const json = serializeNextProjectFile(project);
       const outcome = await saveJsonFile(
-        json, "tachie-production-project",
+        json, projectPicker,
         "tachie-production-project.json", "複数キャラ制作プロジェクトJSON",
         quick ? savedFile.current : null);
       if (outcome.status === "saved") savedFile.current = outcome.handle;
@@ -130,10 +131,12 @@ export default function ProductionProjectFiles({
     setStatus("複数キャラ制作プロジェクトを読み込みました。");
   }
 
-  async function load(file: File) {
+  async function load(source: File | Promise<File | null>) {
     if (!begin()) return;
     setStatus("");
     try {
+      const file = await source;
+      if (!file) return;
       if (file.size > MAX_NEXT_PROJECT_BYTES) {
         throw new Error("制作プロジェクトJSONが大きすぎます");
       }
@@ -177,7 +180,7 @@ export default function ProductionProjectFiles({
         aria-keyshortcuts="Meta+S Control+S" title="保存先を選択（⌘S / Ctrl+S で前回のJSONに保存）"
         onClick={() => { void save(); }}>制作JSONを保存</button>
       <button type="button" className="secondary" disabled={disabled || busy}
-        onClick={() => input.current?.click()}>制作JSONを読み込む</button>
+        onClick={() => { const choice = chooseJson(projectPicker, input.current); if (choice) void load(choice); }}>制作JSONを読み込む</button>
       <input ref={input} type="file" hidden id="production-project-input"
         aria-label="複数キャラ制作プロジェクトJSONファイル"
         accept=".json,application/json" disabled={disabled || busy}

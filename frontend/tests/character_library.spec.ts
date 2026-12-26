@@ -57,7 +57,7 @@ test("one library restores every group, order, selection and stable IDs in anoth
     await other.reload();
     await selectGroup(other, "あんこ");
     await expect(other.getByText("あんこ笑顔", { exact: true })).toBeVisible();
-    await other.getByRole("button", { name: "制作", exact: true }).click();
+    await other.getByRole("button", { name: "セリフ", exact: true }).click();
     await expect(other.locator("#production-character-input")).toHaveCount(0);
     await other.getByLabel("登録済みキャラ").selectOption(saved.groups[1].id);
     await other.getByRole("button", { name: "選択したキャラを追加" }).click();
@@ -79,7 +79,7 @@ test("bad second PSD prevents partial replacement and partial production additio
   await openLibrary(page, file);
   await expect(page.getByRole("alert")).toContainText("ぼぶ");
   expect(await catalog(page)).toEqual(before);
-  await page.getByRole("button", { name: "制作", exact: true }).click();
+  await page.getByRole("button", { name: "セリフ", exact: true }).click();
   await page.getByRole("button", { name: "全員を追加" }).click();
   await expect(page.getByRole("alert")).toContainText("ぼぶ");
   await expect(page.locator("[data-production-character]")).toHaveCount(0);
@@ -128,7 +128,7 @@ test("initial save registers the unnamed PSD once and reuses its ID after reload
   expect((await catalog(page)).selectedId).toBe(entry.id);
   await page.reload();
   expect(await save()).toEqual(entry);
-  await page.getByRole("button", { name: "制作", exact: true }).click();
+  await page.getByRole("button", { name: "セリフ", exact: true }).click();
   await expect(page.getByLabel("登録済みキャラ")).toHaveValue(entry.id);
 });
 
@@ -149,7 +149,7 @@ test("valid shuffled visibility rows retain PSD order across import, save and pr
   page.once("dialog", d => d.accept());
   await openLibrary(page, saved);
   await expect(page.locator(".profile-status")).toContainText("全キャラ設定を読み込みました");
-  await page.getByRole("button", { name: "制作", exact: true }).click();
+  await page.getByRole("button", { name: "セリフ", exact: true }).click();
   await page.getByRole("button", { name: "全員を追加" }).click();
   await expect(page.locator("[data-production-character]")).toHaveCount(2);
 });
@@ -159,7 +159,7 @@ async function openSpeakerRows(page: Page) {
     samples: 8000, sample_rate: 8000, duration_seconds: 1, source_identity: "1:2:3:4:5",
   } }));
   await page.route("**/api/wav-playback", route => route.fulfill({ status: 400, json: {} }));
-  await page.getByRole("navigation").getByText("制作").click();
+  await page.getByRole("navigation").getByText("セリフ").click();
   await page.locator("#production-wav-path-advanced summary").click();
   for (const name of ["one", "two"]) {
     await page.locator("#production-wav-path").fill("/tmp/" + name + ".wav");
@@ -203,7 +203,7 @@ test("a first PSD opened without a character name is available as a speaker with
   await expect(speakers.first()).toHaveValue(first.id);
   await page.getByRole("navigation").getByText("キャラクター").click();
   await expect(page.locator("[data-preset-id]")).toHaveCount(1);
-  await page.getByRole("navigation").getByText("制作").click();
+  await page.getByRole("navigation").getByText("セリフ").click();
   await expect(speakers.first().locator("option")).toHaveText(["キャラなし", "立ち絵"]);
   await expect(speakers.first()).toHaveValue(first.id);
 });
@@ -221,7 +221,7 @@ test("first PSD recovery finishes before the production tab offers its speaker",
   }, { times: 1 });
   await page.reload();
   await expect(page.getByText("前回の編集を確認中…")).toBeVisible();
-  await expect(page.getByRole("navigation").getByText("制作")).toBeDisabled();
+  await expect(page.getByRole("navigation").getByText("セリフ")).toBeDisabled();
   release();
   const speakers = await openSpeakerRows(page);
   await expect(speakers.first().locator("option")).toHaveText(["キャラなし", "立ち絵"]);
@@ -242,7 +242,7 @@ test("catalog write failure allows returning to the unsaved production", async (
     };
   }, key);
   page.once("dialog", d => d.accept());
-  await page.getByRole("navigation").getByText("制作").click();
+  await page.getByRole("navigation").getByText("セリフ").click();
   await expect(speakers).toHaveCount(2);
   await expect(page.getByRole("button", { name: "制作JSONを保存" })).toBeEnabled();
   expect(await catalog(page)).toBeNull();

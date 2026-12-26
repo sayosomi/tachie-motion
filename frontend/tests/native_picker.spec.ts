@@ -196,3 +196,69 @@ test("tailnet browser cannot access the macOS picker even if the local sidecar e
   await expect(page.getByText("Mac本体のブラウザで利用")).toBeVisible();
   expect(healthRequests).toBe(0);
 });
+
+test("WAV and output pickers restore their independent locations on reload", async ({ page }) => {
+  const requests: {kind: string; initial_dir?: string}[] = [];
+  const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Content-Type, X-Tachie-Picker" };
+  await page.route("http://127.0.0.1:8766/**", route => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers, status: 204 });
+    if (route.request().url().endsWith("/health"))
+      return route.fulfill({ headers, json: { ready: true, picker: "mac-local" } });
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    return route.fulfill({ headers, json: body.initial_dir ? { status: "cancelled" } :
+      body.kind === "wav" ? { status: "selected", paths: ["/tmp/音声/A.wav", "/tmp/音声/B.wav"] }
+        : { status: "selected", path: "/tmp/出力" } });
+  });
+  await page.route("**/api/wav", route => route.fulfill({ json: {
+    samples: 8000, sample_rate: 8000, duration_seconds: 1, source_identity: "1:2:3:4:5",
+  } }));
+  await page.route("**/api/wav-playback", route => route.fulfill({ status: 400, json: {} }));
+  for (let pass = 0; pass < 3; pass++) {
+    await page.goto("/");
+    for (const tab of ["セリフ", "設定"]) {
+      await page.getByRole("navigation").getByText(tab).click();
+      const button = page.locator(".picker-choose:visible");
+      await button.click();
+      await expect.poll(() => requests.length).toBe(pass * 2 + (tab === "セリフ" ? 1 : 2));
+      await expect(button).toBeEnabled();
+    }
+  }
+  expect(requests.slice(2).map(r => r.initial_dir)).toEqual(["/tmp/音声", "/tmp/出力", "/tmp/音声", "/tmp/出力"]);
+});
+
+test("open and save share a picker ID per JSON type, with separate histories", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      showOpenFilePicker: async ({ id }: { id: string }) => {
+        sessionStorage.setItem("openID", id);
+        throw new DOMException("cancelled", "AbortError");
+      },
+      showSaveFilePicker: async ({ id }: { id: string }) => {
+        sessionStorage.setItem("saveID", id);
+        throw new DOMException("cancelled", "AbortError");
+      },
+    });
+  });
+  await page.route("**/api/psd", route => route.fulfill({ json: {
+    width: 64, height: 64, fingerprint: "1000:2000", preview: png, layers,
+  } }));
+  await page.route("**/api/preset-preview", route => route.fulfill({ json: { preview: png } }));
+  await page.goto("/");
+  await page.locator("#preset-psd-path-advanced summary").click();
+  await page.locator("#preset-psd-path").fill("/tmp/A.psd");
+  await page.getByRole("button", { name: "読み込む", exact: true }).click();
+  await expect(page.locator("[data-preset-id]")).toHaveCount(1);
+  for (const label of ["全キャラを読み込む", "全キャラを保存"]) {
+    await page.locator(".character-profile-actions summary").click();
+    await page.getByRole("button", { name: label }).click();
+  }
+  const ids = () => page.evaluate(() => [sessionStorage.openID, sessionStorage.saveID]);
+  await expect.poll(ids).toEqual(["tachie-character-library", "tachie-character-library"]);
+  await page.getByRole("navigation").getByText("設定").click();
+  await page.getByRole("navigation").getByText("セリフ").click();
+  await expect(page.getByLabel("登録済みキャラ").locator("option")).toContainText(["A"]);
+  await page.getByRole("button", { name: "制作JSONを読み込む" }).click();
+  await page.getByRole("button", { name: "制作JSONを保存" }).click();
+  await expect.poll(ids).toEqual(["tachie-production-project", "tachie-production-project"]);
+});

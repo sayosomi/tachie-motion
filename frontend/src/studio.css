@@ -135,9 +135,6 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 .preset-card-image.thumbnail-frame { background:var(--overlay); color:var(--subtle) }
 .preset-list-section .preset-add { background:var(--foam) }
 .production-workspace .shared,.opening { overflow-wrap:anywhere }
-.shared[open] summary,.opening[open] summary { margin-bottom:10px }
-.opening[open] { display:flex; gap:12px; flex-wrap:wrap; align-items:center }
-.opening summary { width:100% }
 .matrix .wait-cell label { display:inline-flex; align-items:center; gap:3px; margin-right:6px }
 .audio-strip .wav-waveform { background:var(--base); height:64px }
 .audio-strip .wav-waveform path { stroke:var(--foam) }
@@ -164,11 +161,37 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 .matrix .wav-grip[draggable=true]:hover { color:var(--foam) }
 .matrix tr[data-insert=before] td { box-shadow:inset 0 3px var(--foam) }
 .matrix tr[data-insert=after] td { box-shadow:inset 0 -3px var(--foam) }
-.production-export[open] { flex-basis:100% }
-.production-title .production-export { border:1px solid var(--iris); padding:8px 12px; border-radius:12px; overflow-wrap:anywhere }
-.production-export summary { color:var(--iris); cursor:pointer; font-weight:700 }
 .production-export .native-file-picker { margin:10px 0 }
 .production-export [role=status] { color:var(--foam); user-select:all }
 .production-progress { display:grid; grid-template-columns:4ch 1fr; align-items:center; gap:8px 16px; margin:14px 0; color:var(--foam); font-variant-numeric:tabular-nums }
 .production-progress progress { width:100%; height:12px; accent-color:var(--foam) }
 .production-progress span { grid-column:1/-1 }
+
+.dialogue-content:not([hidden]),.production-settings { display:grid; gap:14px; min-width:0 }
+.dialogue-content>* { min-width:0 }
+.dialogue-content>section.project-edit-section,.production-export,.production-settings .opening {
+  display:flex; flex-wrap:wrap; gap:14px; align-items:center;
+}
+.production-export small { margin-right:auto; overflow-wrap:anywhere }
+.production-export :is(h2,p,.production-progress,.native-file-picker),.production-settings h2 { flex-basis:100%; margin:0 }
+.production-settings h2,.production-export h2,.timing-settings h2 { color:var(--iris) }
+.production-settings .shared h2 { margin-bottom:16px }
+.production-settings .shared small { margin-left:12px }
+.production-settings .cast .hint { user-select:text }
+.production-settings .cast>div+div { border-top:1px solid var(--line) }
+.timing-settings { padding:0 3vw 32px; max-width:1720px; overflow-wrap:anywhere }
+.timing-settings fieldset { min-width:0; border:1px solid var(--line); background:var(--surface); border-radius:12px; padding:16px }
+.timing-settings label { display:inline-flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 16px 8px 0 }
+.timing-settings input { width:100px }
+@media(max-width:680px) {
+  .app-mode-tabs { flex-wrap:wrap; gap:4px }
+  .app-mode-tabs .brand { flex-basis:100% }
+  .app-mode-tabs button { font-size:13px; padding-inline:6px; white-space:nowrap }
+  .production-settings .input-row>label { width:100%; display:grid; gap:6px }
+  .production-settings .input-row>label :is(input,select) { margin:0; min-width:0 }
+}
+
+.production-export .primary { width:auto; margin:0 0 0 auto; padding:10px 18px }
+.production-export .primary+small { order:-1 }
+.production-export .production-progress { flex-basis:100% }
+.dialogue-content { grid-template-columns:minmax(0,1fr) }

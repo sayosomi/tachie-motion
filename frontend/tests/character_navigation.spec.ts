@@ -4,7 +4,7 @@ import { createPreset } from "../src/presetModel";
 import { serializeCharacterProfile } from "../src/characterProfile";
 import { aPath, bPath, catalog, createGroup, legacyKey, loadPsd, mocks, response } from "./characterGroupFixtures";
 
-for (const screen of ["制作"]) {
+for (const screen of ["セリフ", "設定"]) {
   test(`pending rename requires confirmation before leaving for ${screen}`, async ({ page }) => {
     await page.goto("/");
     await createGroup(page, "A");
@@ -49,7 +49,7 @@ for (const source of ["PSD", "JSON"]) {
       });
     }
     const request = await pending;
-    await page.getByRole("button", { name: "制作", exact: true }).click();
+    await page.getByRole("button", { name: "セリフ", exact: true }).click();
     await page.getByRole("button", { name: "キャラクター", exact: true }).click();
     await loadPsd(page, bPath);
     await page.getByRole("button", { name: "＋ 作成" }).click();

@@ -1,7 +1,7 @@
 import ActionMenu from "./ActionMenu";
 import { currentPresetId, presetUrl } from "./presetNavigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { BlinkTiming } from "./blinkTiming";
+import BlinkTimingEditor from "./BlinkTimingEditor";
 import type { Layer } from "./LayerTree";
 import PresetDetail from "./PresetDetail";
 import PresetThumbnail from "./PresetThumbnail";
@@ -51,7 +51,8 @@ export type InitialRegistration = {
   draft: PresetDraft | null;
 };
 
-export default function PresetWorkspace({ characterName, draftStore, characterId, onInitialRegistration }: {
+export default function PresetWorkspace({ settings, characterName, draftStore, characterId, onInitialRegistration }: {
+  settings: boolean;
   characterName?: string;
   draftStore?: PresetDraftStore;
   characterId: string | null;
@@ -410,6 +411,19 @@ export default function PresetWorkspace({ characterName, draftStore, characterId
     && previews[active.id]?.signature === signature(active)
     ? previews[active.id] : undefined;
 
+  const notice = error && <div className="notice error preset-error-toast" role="alert">
+      <span>{error}</span>
+      <button type="button" className="secondary" aria-label="エラーを閉じる"
+        onClick={() => setError("")}>閉じる</button>
+    </div>;
+  if (settings) return <>
+    {notice}
+    {psd && !sourceChanged && !busy && !checkingRecovery
+      ? <BlinkTimingEditor timing={collection.blinkTiming}
+          onSave={timing => updatePresets({ ...collection, blinkTiming: timing })} />
+      : <p className="hint">{checkingRecovery || busy ? "PSDを確認中…" : "キャラクターで立ち絵PSDを確認してください。"}</p>}
+  </>;
+
   return <main className="app preset-workspace" data-preview-renderer={sourceChanged ? "stale" : previewLoading ? "loading" : browserRenderer ? "canvas" : "python"}>
     <h1>{characterName ?? "プリセット"}</h1>
     {checkingRecovery && <p role="status" className="hint">前回の編集を確認中…</p>}
@@ -418,11 +432,7 @@ export default function PresetWorkspace({ characterName, draftStore, characterId
       type="button" className="secondary" onClick={() => { void loadPsd(true); }}>
       保存済みを破棄して新規
     </button>}
-    {error && <div className="notice error preset-error-toast" role="alert">
-      <span>{error}</span>
-      <button type="button" className="secondary" aria-label="エラーを閉じる"
-        onClick={() => setError("")}>閉じる</button>
-    </div>}
+    {notice}
     {sourceChanged && <p className="notice error" role="alert">
       PSDの外部変更または同一性確認の失敗を検出しました。古いプレビューを停止しました。PSDを再読み込みしてください。
       編集内容は自動保存された状態のまま保持しています。
@@ -487,9 +497,6 @@ export default function PresetWorkspace({ characterName, draftStore, characterId
         updatePresets(setBaseLayerChoice(collection, active.id, psd.layers, path, visible))}
       mouthGroups={effectiveMouthGroups(collection, psd.layers)}
       eyeGroups={effectiveEyeGroups(collection, psd.layers)}
-      blinkTiming={collection.blinkTiming}
-      onBlinkTimingChange={(timing: BlinkTiming) =>
-        updatePresets({ ...collection, blinkTiming: timing })}
       onMouthGroupsChange={(groups) =>
         updatePresets(setMouthGroups(collection, psd.layers, groups))}
       onEyeGroupsChange={(groups) =>

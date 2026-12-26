@@ -169,7 +169,7 @@ test("a second tab waits for the character catalog lock and opens the latest com
     await loadPsd(page, bPath);
     await expect(page.locator("[data-preset-id]")).toHaveCount(1);
     const before = await catalog(page);
-    await page.getByRole("button", { name: "制作", exact: true }).click();
+    await page.getByRole("button", { name: "セリフ", exact: true }).click();
     await expect(second.getByRole("button", { name: "＋ キャラ追加" })).toBeEnabled();
     await expect(second.getByRole("group", { name: "編集するキャラ" })
       .getByRole("button", { name: "B", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -216,7 +216,7 @@ test("character profile exports feed the v5 project without mixing presets or li
   const profiles = library.characters.map((entry: any) => entry.profile);
   expect(profiles[0].source.path).toBe(aPath);
   expect(profiles[1].source.path).toBe(bPath);
-  await page.getByRole("button", { name: "制作", exact: true }).click();
+  await page.getByRole("button", { name: "セリフ", exact: true }).click();
   await page.getByRole("button", { name: "全員を追加" }).click();
   await expect(page.locator("[data-production-character]")).toHaveCount(2);
   await page.locator("#production-wav-path-advanced").evaluate((el) => {
@@ -250,7 +250,7 @@ test("character profile exports feed the v5 project without mixing presets or li
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "キャラを削除" }).click();
   expect((await catalog(page)).groups.map((group: {name: string}) => group.name)).toEqual(["B"]);
-  await page.getByRole("button", { name: "制作", exact: true }).click();
+  await page.getByRole("button", { name: "セリフ", exact: true }).click();
   await expect(initialA.locator("option")).toHaveText(["通常", "笑顔A"]);
   await page.getByRole("button", { name: "制作JSONを保存", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "複数キャラ制作プロジェクトを保存しました" })).toBeVisible();

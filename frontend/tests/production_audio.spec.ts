@@ -8,7 +8,7 @@ async function start(page: Page) {
     body: waveformTestWav(1000), contentType: "audio/wav",
   }));
   await page.goto("/");
-  await page.getByRole("navigation").getByText("制作").click();
+  await page.getByRole("navigation").getByText("セリフ").click();
   await page.locator("#production-wav-path-advanced summary").click();
 }
 

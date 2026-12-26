@@ -39,7 +39,7 @@ async function setup(page: Page) {
     await expect(page.locator("[data-preset-id]")).toHaveCount(1);
   }
   const groups = (await catalog(page)).groups;
-  await page.getByRole("navigation").getByText("制作").click();
+  await page.getByRole("navigation").getByText("セリフ").click();
   return groups.map((g: { id: string }) => g.id);
 }
 
@@ -63,17 +63,18 @@ test("one Finder batch imports unique speakers once, and pins survive reorder, r
   await speakers.first().selectOption(b);
   await speakers.nth(1).selectOption("");
   await page.getByRole("button", { name: /^キャラなしに固定:/ }).last().click();
-  await page.locator(".cast summary").click();
+  await page.getByRole("navigation").getByText("設定").click();
   const rename = page.getByRole("textbox", { name: "キャラ名: " + a });
   await rename.fill("拍手");
   await rename.press("Tab");
+  await page.getByRole("navigation").getByText("セリフ").click();
   await page.getByRole("button", { name: /^WAVを上へ:/ }).nth(1).click();
   const saved = await save(page);
   expect(saved.wavs.map((w: any) => [w.speakerId, w.speakerManual])).toEqual([
     [null, true], [b, true], [null, false], [null, false], [a, false], [null, true],
   ]);
   await page.reload();
-  await page.getByRole("navigation").getByText("制作").click();
+  await page.getByRole("navigation").getByText("セリフ").click();
   page.once("dialog", dialog => dialog.accept());
   await page.locator("#production-project-input").setInputFiles({
     name: "project.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(saved)),
@@ -127,12 +128,13 @@ test("new expressions join the cast without replacing existing selections", asyn
     await gate;
     await route.fallback();
   });
-  await page.getByRole("navigation").getByText("制作").click();
+  await page.getByRole("navigation").getByText("セリフ").click();
   await expect.poll(() => checks).toBe(1);
-  await page.locator(".shared summary").click();
+  await page.getByRole("navigation").getByText("設定").click();
   const title = page.getByLabel("制作プロジェクト名");
   await title.fill("");
   await title.pressSequentially("newtitle");
+  await page.getByRole("navigation").getByText("セリフ").click();
   release();
   await expect(presets.first().locator("option")).toHaveCount(2);
   expect(checks).toBe(1);
@@ -143,7 +145,7 @@ test("new expressions join the cast without replacing existing selections", asyn
   expect(saved.characters[1].profile.collection.defaultId).toBe(original);
   expect(saved.characters[1].animations[1].presetId).toBe(added);
   await page.getByRole("navigation").getByText("キャラクター").click();
-  await page.getByRole("navigation").getByText("制作").click();
+  await page.getByRole("navigation").getByText("セリフ").click();
   await expect(presets.nth(1)).toHaveValue(added);
   await expect(presets.first().locator("option")).toHaveCount(2);
   page.once("dialog", dialog => dialog.accept());

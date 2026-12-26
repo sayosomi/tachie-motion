@@ -220,6 +220,7 @@ test("clearing starred closed eyes permits reassignment and restores blank state
 test("saved blink defaults are shown on first load and custom edits survive reload", async ({ page }) => {
   await openEditor(page);
   await setEyeGroup(page);
+  await page.getByRole("navigation").getByText("設定").click();
   // The initial values are already in durable browser storage.
   await expect(page.getByRole("spinbutton", { name: "間隔（秒）" })).toHaveValue("3");
   await expect(page.getByRole("spinbutton", { name: "閉眼時間（秒）" })).toHaveValue("0.12");
@@ -251,6 +252,7 @@ test("saved blink defaults are shown on first load and custom edits survive relo
   await page.getByRole("group", { name: "編集区分" })
     .getByRole("button", { name: "可動レイヤー" }).click();
   await selectEye(page);
+  await page.getByRole("navigation").getByText("設定").click();
   await expect(page.getByRole("spinbutton", { name: "間隔（秒）" })).toHaveValue("5");
   await expect(page.getByRole("spinbutton", { name: "再現用シード（整数）" })).toHaveCount(0);
 });
@@ -298,6 +300,7 @@ test("starred eye group next to starred closed leaf is hidden only for the close
 test("failed blink timing persistence has visible viewport error and no false success", async ({ page }) => {
   await openEditor(page);
   await setEyeGroup(page);
+  await page.getByRole("navigation").getByText("設定").click();
   // Fail only the timing save; the following unrelated edit must succeed.
   // This reproduces accidental persistence of a failed in-memory blink edit.
   await page.getByRole("spinbutton", { name: "間隔（秒）" }).fill("4.2");
@@ -333,6 +336,9 @@ test("failed blink timing persistence has visible viewport error and no false su
   // Failed storage writes must not reach React collection or a later
   // successful save. Otherwise the later edit silently saves blink timing.
   await expect(page.getByText("初期値または変更済みの保存設定", { exact: false })).toBeVisible();
+  await page.getByRole("navigation").getByText("キャラクター").click();
+  await page.getByRole("group", { name: "編集区分" }).getByRole("button", { name: "可動レイヤー" }).click();
+  await selectEye(page);
   await page.getByRole("checkbox", { name: "目 ON" }).uncheck();
   const afterOtherEdit = await saved(page);
   expect(afterOtherEdit.collection.items[0].blinkEnabled).toBe(false);
@@ -362,6 +368,7 @@ test("existing same-source browser draft without blink timing is durably initial
   await page.getByRole("group", { name: "編集区分" })
     .getByRole("button", { name: "可動レイヤー" }).click();
   await enableEye(page);
+  await page.getByRole("navigation").getByText("設定").click();
   await expect(page.getByRole("spinbutton", { name: "間隔（秒）" })).toHaveValue("3");
 });
 
