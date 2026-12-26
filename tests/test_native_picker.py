@@ -353,6 +353,48 @@ class MacLauncherTests(unittest.TestCase):
         cls.launcher = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.launcher)
 
+    def test_open_reuses_only_a_ready_pair_for_the_requested_origin(self):
+        launcher = self.launcher
+        with patch.object(launcher.sys, "platform", "darwin"), patch.object(
+            launcher, "healthy", return_value=True,
+        ) as check, patch.object(launcher, "require_free") as free, patch.object(
+            launcher, "open_editor",
+        ) as browser, patch.object(launcher.subprocess, "Popen") as spawn:
+            self.assertEqual(launcher.main(["--port", "8768", "--open"]), 0)
+        check.assert_called_with("http://127.0.0.1:8766/health", picker=True, web_port=8768)
+        browser.assert_called_once_with(8768)
+        free.assert_not_called()
+        spawn.assert_not_called()
+
+    def test_open_does_not_reuse_a_web_server_without_its_picker(self):
+        launcher = self.launcher
+        with patch.object(launcher.sys, "platform", "darwin"), patch.object(
+            launcher, "healthy", side_effect=[True, False],
+        ), patch.object(launcher, "require_free", side_effect=RuntimeError("busy")), patch.object(
+            launcher, "open_editor",
+        ) as browser:
+            self.assertEqual(launcher.main(["--open"]), 1)
+        browser.assert_not_called()
+
+    def test_open_starts_both_children_and_waits_for_readiness(self):
+        from unittest.mock import Mock
+        launcher = self.launcher
+        web, picker = Mock(), Mock()
+        web.poll.return_value = picker.poll.return_value = None
+        with patch.object(launcher.sys, "platform", "darwin"), patch.object(
+            launcher, "ready", side_effect=[False, False, True],
+        ) as ready, patch.object(launcher, "require_free"), patch("pathlib.Path.is_dir", return_value=True), patch.object(
+            launcher.subprocess, "run",
+        ) as run, patch.object(launcher.subprocess, "Popen", side_effect=[web, picker]) as spawn, patch.object(
+            launcher.time, "sleep", side_effect=[None, KeyboardInterrupt],
+        ):
+            self.assertEqual(launcher.main(["--port", "8768", "--open"]), 0)
+        self.assertEqual(ready.call_count, 3)
+        self.assertEqual(spawn.call_count, 2)
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/open", "-a", "Google Chrome", "http://127.0.0.1:8768/"])
+        web.terminate.assert_called_once()
+        picker.terminate.assert_called_once()
+
     def test_busy_socket_is_rejected_without_touching_occupant(self):
         import socket
         with socket.socket() as occupant:
