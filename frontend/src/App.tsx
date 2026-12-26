@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import CharacterPresetWorkspace, { type CharacterEditorHandle } from "./CharacterPresetWorkspace";
+import type { BlinkSave } from "./CharacterBlinkSettings";
 import ProductionWorkspace from "./ProductionWorkspace";
 export default function App() {
   const editor = useRef<CharacterEditorHandle>(null);
   const [screen, setScreen] = useState<"presets" | "production" | "settings">("presets");
   const [productionVisited, setProductionVisited] = useState(false);
+  const [blinkSave, setBlinkSave] = useState<BlinkSave>();
   const [projectBusy, setProjectBusy] = useState(false);
   const [restoringFirst, setRestoringFirst] = useState(false);
   const [libraryBusy, setLibraryBusy] = useState(false);
@@ -40,10 +42,10 @@ export default function App() {
           }}>{tab === "production" ? "セリフ" : "設定"}</button>)}
     </nav>
     {productionVisited && <div hidden={screen === "presets"}>
-      <ProductionWorkspace active={screen !== "presets"} settings={screen === "settings"}
+      <ProductionWorkspace blinkSave={blinkSave} active={screen !== "presets"} settings={screen === "settings"}
         openSettings={() => setScreen("settings")} onProjectBusyChange={setProjectBusy} />
     </div>}
-    {screen !== "production" && <CharacterPresetWorkspace ref={editor}
+    {screen !== "production" && <CharacterPresetWorkspace ref={editor} projectBusy={projectBusy} onBlinkSaved={setBlinkSave}
       settings={screen === "settings"} onFileBusy={setLibraryBusy} onRestoring={setRestoringFirst} onSaving={setSavingLibrary} />}
   </>;
 }

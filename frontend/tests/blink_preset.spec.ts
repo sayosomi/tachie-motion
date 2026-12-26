@@ -222,14 +222,14 @@ test("saved blink defaults are shown on first load and custom edits survive relo
   await setEyeGroup(page);
   await page.getByRole("navigation").getByText("設定").click();
   // The initial values are already in durable browser storage.
-  await expect(page.getByRole("spinbutton", { name: "間隔（秒）" })).toHaveValue("3");
+  await expect(page.getByRole("spinbutton", { name: "間隔（秒）" })).toHaveValue("6");
   await expect(page.getByRole("spinbutton", { name: "閉眼時間（秒）" })).toHaveValue("0.12");
   await expect(page.getByRole("spinbutton", { name: "間隔の揺らぎ（±秒）" })).toHaveValue("0.5");
-  await expect(page.getByRole("spinbutton", { name: "最初の瞬きの目安（秒）" })).toHaveValue("0.7");
+  await expect(page.getByRole("spinbutton", { name: "最初の瞬きの目安（秒）" })).toHaveValue("3");
   await expect(page.getByRole("spinbutton", { name: "再現用シード（整数）" })).toHaveCount(0);
   await expect(page.getByText("同じWAVの再書き出しでも瞬きは変わります。", { exact: false })).toBeVisible();
   expect((await saved(page)).collection.blinkTiming).toEqual({
-    intervalMs: 3000, closedMs: 120, jitterMs: 500, phaseMs: 700, seed: 0,
+    intervalMs: 6000, closedMs: 120, jitterMs: 500, phaseMs: 3000, seed: 0,
   });
   await expect(page.getByText("初期値または変更済みの保存設定")).toBeVisible();
 
@@ -305,7 +305,7 @@ test("failed blink timing persistence has visible viewport error and no false su
   // This reproduces accidental persistence of a failed in-memory blink edit.
   await page.getByRole("spinbutton", { name: "間隔（秒）" }).fill("4.2");
   expect((await saved(page)).collection.blinkTiming).toEqual({
-    intervalMs: 3000, closedMs: 120, jitterMs: 500, phaseMs: 700, seed: 0,
+    intervalMs: 6000, closedMs: 120, jitterMs: 500, phaseMs: 3000, seed: 0,
   });
   await page.evaluate(() => {
     const original = Storage.prototype.setItem;
@@ -344,12 +344,12 @@ test("failed blink timing persistence has visible viewport error and no false su
   const afterOtherEdit = await saved(page);
   expect(afterOtherEdit.collection.items[0].blinkEnabled).toBe(false);
   expect(afterOtherEdit.collection.blinkTiming).toEqual({
-    intervalMs: 3000, closedMs: 120, jitterMs: 500, phaseMs: 700, seed: 0,
+    intervalMs: 6000, closedMs: 120, jitterMs: 500, phaseMs: 3000, seed: 0,
   });
   await page.reload();
   await expect(page.getByText("前回の編集を復元しました。")).toBeVisible();
   expect((await saved(page)).collection.blinkTiming).toEqual({
-    intervalMs: 3000, closedMs: 120, jitterMs: 500, phaseMs: 700, seed: 0,
+    intervalMs: 6000, closedMs: 120, jitterMs: 500, phaseMs: 3000, seed: 0,
   });
 });
 
@@ -364,13 +364,13 @@ test("existing same-source browser draft without blink timing is durably initial
   await page.reload();
   await expect(page.getByText("前回の編集を復元しました。")).toBeVisible();
   expect((await saved(page)).collection.blinkTiming).toEqual({
-    intervalMs: 3000, closedMs: 120, jitterMs: 500, phaseMs: 700, seed: 0,
+    intervalMs: 6000, closedMs: 120, jitterMs: 500, phaseMs: 3000, seed: 0,
   });
   await page.getByRole("group", { name: "編集区分" })
     .getByRole("button", { name: "可動レイヤー" }).click();
   await enableEye(page);
   await page.getByRole("navigation").getByText("設定").click();
-  await expect(page.getByRole("spinbutton", { name: "間隔（秒）" })).toHaveValue("3");
+  await expect(page.getByRole("spinbutton", { name: "間隔（秒）" })).toHaveValue("6");
 });
 
 test("failed rename persistence preserves the visible error and unchanged preset name", async ({ page }) => {
@@ -401,7 +401,7 @@ test("failed rename persistence preserves the visible error and unchanged preset
 });
 
 const initialTiming = {
-  intervalMs: 3000, closedMs: 120, jitterMs: 500, phaseMs: 700, seed: 0,
+  intervalMs: 6000, closedMs: 120, jitterMs: 500, phaseMs: 3000, seed: 0,
 };
 
 /** Reproduce a tab switch while the Presets view is still validating PSD.

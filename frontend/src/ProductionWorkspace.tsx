@@ -1,4 +1,5 @@
 import { flushSync } from "react-dom";
+import type { BlinkSave } from "./CharacterBlinkSettings";
 import ProductionExport from "./ProductionExport";
 import { expressionUpdates } from "./productionExpressions";
 import { addLibraryCharacter, assertCurrentLibrary, inferSpeakers, unassigned } from "./productionSpeakers";
@@ -36,8 +37,8 @@ function withSpeaker(project: NextProjectFile, wavId: string, speakerId: string 
 }
 
 export default function ProductionWorkspace({
-  onProjectBusyChange, active, settings, openSettings,
-}: { active: boolean; settings: boolean; openSettings: () => void; onProjectBusyChange: (busy: boolean) => void }) {
+  onProjectBusyChange, active, settings, openSettings, blinkSave,
+}: { blinkSave?: BlinkSave; active: boolean; settings: boolean; openSettings: () => void; onProjectBusyChange: (busy: boolean) => void }) {
   const [project, setProject] = useState<NextProjectFile>(initialProductionProject);
   const library = useProductionLibrary(active, project.characters, settings);
   const [busy, setBusy] = useState(false);
@@ -101,6 +102,28 @@ export default function ProductionWorkspace({
 
   const latestProject = useRef(project);
   useLayoutEffect(() => { latestProject.current = project; }, [project]);
+  // Apply each explicit save once. Loading a different production later must
+  // preserve that file’s snapshot, even when the cast contains the same IDs.
+  useLayoutEffect(() => {
+    if (!blinkSave) return;
+    const current = latestProject.current;
+    const actor = current.characters.find(c => c.id === blinkSave.id);
+    if (!actor) return;
+    const { source, collection } = actor.profile;
+    if (source.path !== blinkSave.path || source.fingerprint !== blinkSave.fingerprint) {
+      setError("PSDが異なるため、出演中の「" + actor.name + "」の瞬き時間は変更しませんでした。");
+      return;
+    }
+    const profile = { ...actor.profile, collection: { ...collection, blinkTiming: blinkSave.timing } };
+    const next = { ...current, characters: current.characters.map(c => c === actor ? { ...c, profile } : c) };
+    if (!fitsProjectFile(next)) {
+      setError("制作JSONの容量上限を超えるため、出演キャラの瞬き時間を変更できませんでした。");
+      return;
+    }
+    setProject(next);
+    setStatus("「" + actor.name + "」の瞬き時間をセリフにも反映しました。");
+  }, [blinkSave]);
+
   const lastCheck = useRef<{ snapshot: CatalogSnapshot; epoch: number } | null>(null);
   useLayoutEffect(() => {
     const snapshot = library.snapshot;

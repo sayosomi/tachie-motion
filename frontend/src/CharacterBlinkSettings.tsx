@@ -1,15 +1,25 @@
 import { useEffect, useState } from "react";
+import type { BlinkTiming } from "./blinkTiming";
 import BlinkTimingEditor from "./BlinkTimingEditor";
 import { updateCharacterDraftGroup, type CharacterDraftCatalog, type CharacterDraftGroup } from "./characterDraftCatalog";
 import { matchesSource } from "./presetDraftStorage";
 import { withDefaultBlinkTiming } from "./presetModel";
 
+export type BlinkSave = {
+  id: string;
+  path: string;
+  fingerprint: string;
+  timing: BlinkTiming;
+};
+
 type Props = {
+  disabled: boolean;
+  onSaved: (change: BlinkSave) => void;
   groups: CharacterDraftGroup[];
   change: (apply: (current: CharacterDraftCatalog) => CharacterDraftCatalog) => boolean;
 };
 
-export default function CharacterBlinkSettings({ groups, change }: Props) {
+export default function CharacterBlinkSettings({ groups, change, disabled, onSaved }: Props) {
   if (!groups.length) return <p>「キャラクター」でキャラを追加してください。</p>;
   return <div className="blink-list">
     {groups.map(({ id, name, draft }) => {
@@ -27,14 +37,18 @@ export default function CharacterBlinkSettings({ groups, change }: Props) {
             ...latest, collection: withDefaultBlinkTiming(latest.collection),
           });
         })} />;
-      return <BlinkTimingEditor key={id} name={name} timing={timing}
-        onSave={next => change(current => {
-          const latest = current.groups.find(g => g.id === id)?.draft;
-          if (!latest) throw new Error(name + " のPSDが未登録です。");
-          return updateCharacterDraftGroup(current, id, {
-            ...latest, collection: { ...latest.collection, blinkTiming: next },
+      return <BlinkTimingEditor key={id} name={name} timing={timing} disabled={disabled}
+        onSave={next => {
+          const saved = change(current => {
+            const latest = current.groups.find(g => g.id === id)?.draft;
+            if (!latest) throw new Error(name + " のPSDが未登録です。");
+            return updateCharacterDraftGroup(current, id, {
+              ...latest, collection: { ...latest.collection, blinkTiming: next },
+            });
           });
-        })} />;
+          if (saved) onSaved({ id, path: draft.path, fingerprint: draft.fingerprint, timing: next });
+          return saved;
+        }} />;
     })}
   </div>;
 }

@@ -202,3 +202,5 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 .blink-list fieldset input[type=number] { width:100%; min-width:0; max-width:none }
 .blink-list fieldset button,.blink-list fieldset p { grid-column:1/-1; margin:0 }
 .blink-list fieldset button { justify-self:end }
+.blink-actions { grid-column:1/-1; display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px }
+.blink-actions button:not(.secondary) { background:var(--iris); color:var(--base); font-weight:700 }

@@ -592,7 +592,7 @@ test("importing current-v2 character JSON with missing blink timing commits defa
     .toContainText("全キャラ設定を読み込みました");
   const savedDraft = await page.evaluate(() => JSON.parse(localStorage.getItem("tachie-motion.character-drafts.v1")!).groups[0].draft);
   expect(savedDraft.collection.blinkTiming).toEqual({
-    intervalMs: 3000, closedMs: 120, jitterMs: 500, phaseMs: 700, seed: 0,
+    intervalMs: 6000, closedMs: 120, jitterMs: 500, phaseMs: 3000, seed: 0,
   });
   expect(savedDraft.collection.items[0].base).toEqual(originalBase);
   const exported = await exportJson(page);

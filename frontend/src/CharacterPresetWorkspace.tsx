@@ -1,4 +1,4 @@
-import CharacterBlinkSettings from "./CharacterBlinkSettings";
+import CharacterBlinkSettings, { type BlinkSave } from "./CharacterBlinkSettings";
 import CharacterLibraryFiles from "./CharacterLibraryFiles";
 import { presetUrl } from "./presetNavigation";
 import { type Ref, useCallback, useImperativeHandle, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -14,6 +14,8 @@ export type CharacterEditorHandle = { confirmLeave: (register: boolean) => boole
 
 type Props = {
   settings: boolean;
+  projectBusy: boolean;
+  onBlinkSaved: (change: BlinkSave) => void;
   ref: Ref<CharacterEditorHandle>;
   onFileBusy: (busy: boolean) => void;
   onSaving: (saving: boolean) => void;
@@ -296,11 +298,12 @@ ${message(failure)}
     </section>}
     {props.settings && <>
       <h2>キャラクター共通の瞬き</h2>
-      <p className="hint">時間はキャラごとに全表情で共通です。瞬きのオン・オフは表情ごとに変更できます。すでに出演中のキャラには自動反映されません。</p>
+      <p className="hint">時間はキャラごとに全表情で共通です。瞬きのオン・オフは表情ごとに変更できます。保存すると出演中の同じキャラにも反映します。初期値に戻すと、間隔6秒・閉眼0.12秒・揺らぎ±0.5秒・最初の瞬き3秒をすぐに保存します。</p>
       {error && <p role="alert" className="warning">{error}</p>}
       {access === "loading" && <p>キャラクターを確認中…</p>}
       {access === "ready" && snapshot && snapshot.raw !== null &&
-        <CharacterBlinkSettings groups={snapshot.catalog.groups} change={change} />}
+        <CharacterBlinkSettings groups={snapshot.catalog.groups} change={change}
+          disabled={props.projectBusy} onSaved={props.onBlinkSaved} />}
     </>}
     {!props.settings && access === "ready" && snapshot && <CharacterLibraryFiles
       disabled={!!form || (snapshot.raw === null && initial.pending)}

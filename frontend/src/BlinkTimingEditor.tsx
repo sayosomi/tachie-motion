@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { validBlinkTiming, type BlinkTiming } from "./blinkTiming";
+import { DEFAULT_BLINK_TIMING, validBlinkTiming, type BlinkTiming } from "./blinkTiming";
 
 const FIELDS = [
   ["intervalMs", "間隔（秒）"],
@@ -30,9 +30,10 @@ function milliseconds(input: string) {
 
 /** Saved initial values and later edits share the same source of truth. */
 export default function BlinkTimingEditor({
-  timing, onSave, name,
+  timing, onSave, name, disabled,
 }: {
   name?: string;
+  disabled?: boolean;
   timing?: BlinkTiming;
   onSave: (timing: BlinkTiming) => boolean;
 }) {
@@ -56,6 +57,10 @@ export default function BlinkTimingEditor({
       setMessage("数値が不正です。間隔は閉眼時間＋揺らぎより長くしてください。");
       return;
     }
+    persist(numeric);
+  }
+
+  function persist(numeric: BlinkTiming) {
     if (!onSave(numeric)) {
       setMessage("保存できませんでした。画面上部のエラーを確認してください。");
       return;
@@ -66,7 +71,7 @@ export default function BlinkTimingEditor({
 
   const saved = toInputs(timing);
   const dirty = FIELDS.some(([key]) => values[key] !== saved[key]);
-  return <fieldset className="blink-timing-editor" data-unsaved-blink={dirty}>
+  return <fieldset disabled={disabled} className="blink-timing-editor" data-unsaved-blink={dirty}>
     <legend>{name ?? "瞬きの時間設定（キャラクター共通）"}</legend>
     {!name && <p className="hint">全プリセットで同じ時間設定を使い、ON/OFFだけをプリセット別に切り替えます。
       {timing ? "初期値または変更済みの保存設定を表示しています。編集した場合は保存してください。"
@@ -82,7 +87,11 @@ export default function BlinkTimingEditor({
           setMessage("");
         }} />
     </label>)}
-     <button type="button" onClick={save}>瞬き時間を保存</button>
+    <div className="blink-actions">
+      <button type="button" className="secondary" title="初期値をすぐに保存します"
+        onClick={() => persist({ ...DEFAULT_BLINK_TIMING })}>初期値に戻す</button>
+      <button type="button" onClick={save}>瞬き時間を保存</button>
+    </div>
     {dirty && !message && <p className="hint">未保存</p>}
     {message && <p className="hint" role="status">{message}</p>}
   </fieldset>;
