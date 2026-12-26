@@ -48,6 +48,7 @@ export default function ProductionWorkspace({
   const projectEpoch = useRef(0);
   const pickerEpoch = useRef<number | null>(null);
   const [wavPath, setWavPath] = useState("");
+  const [blinkResult, setBlinkResult] = useState<{ ok: boolean; text: string }>();
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
@@ -106,22 +107,23 @@ export default function ProductionWorkspace({
   // preserve that file’s snapshot, even when the cast contains the same IDs.
   useLayoutEffect(() => {
     if (!blinkSave) return;
+    setBlinkResult(undefined);
     const current = latestProject.current;
     const actor = current.characters.find(c => c.id === blinkSave.id);
     if (!actor) return;
     const { source, collection } = actor.profile;
     if (source.path !== blinkSave.path || source.fingerprint !== blinkSave.fingerprint) {
-      setError("PSDが異なるため、出演中の「" + actor.name + "」の瞬き時間は変更しませんでした。");
+      setBlinkResult({ ok: false, text: "PSDが異なるため、出演中の「" + actor.name + "」の瞬き時間は変更しませんでした。" });
       return;
     }
     const profile = { ...actor.profile, collection: { ...collection, blinkTiming: blinkSave.timing } };
     const next = { ...current, characters: current.characters.map(c => c === actor ? { ...c, profile } : c) };
     if (!fitsProjectFile(next)) {
-      setError("制作JSONの容量上限を超えるため、出演キャラの瞬き時間を変更できませんでした。");
+      setBlinkResult({ ok: false, text: "制作JSONの容量上限を超えるため、出演キャラの瞬き時間を変更できませんでした。" });
       return;
     }
     setProject(next);
-    setStatus("「" + actor.name + "」の瞬き時間をセリフにも反映しました。");
+    setBlinkResult({ ok: true, text: "「" + actor.name + "」の瞬き時間をセリフにも反映しました。" });
   }, [blinkSave]);
 
   const lastCheck = useRef<{ snapshot: CatalogSnapshot; epoch: number } | null>(null);
@@ -242,6 +244,7 @@ export default function ProductionWorkspace({
     <ProductionProjectFiles active={active} projectForSave={projectForSave} disabled={busy}
       onBusyChange={lock} onRestore={(next) => {
         projectEpoch.current++;
+        setBlinkResult(undefined);
         setProject(next);
         setWavPath("");
         setError("");
@@ -283,6 +286,8 @@ export default function ProductionWorkspace({
           ? { ...latest, selectedWavId: id } : latest);
       }} onEdit={edit} />
     </div>
+    {settings && blinkResult && <p role={blinkResult.ok ? "status" : "alert"}
+      className={blinkResult.ok ? "hint" : "hint warning"}>{blinkResult.text}</p>}
     {status && <p role="status" className="hint">{status}</p>}
     {error && <p role="alert" className="hint warning">{error}</p>}
   </main>;

@@ -113,4 +113,23 @@ test("saving and resetting blink timing immediately updates only the matching ca
   });
   await expect(page.getByText("複数キャラ制作プロジェクトを読み込みました。")).toBeVisible();
   expect(await saveProject()).toEqual(expected);
+  await expect(page.getByText(/セリフにも反映しました/)).toHaveCount(0);
+
+  // Matching IDs alone cannot authorize a different PSD.
+  const different = structuredClone(expected);
+  different.characters[0].profile = structuredClone(expected.characters[1].profile);
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator("#production-project-input").setInputFiles({
+    name: "changed.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(different)),
+  });
+  await expect(page.getByText("複数キャラ制作プロジェクトを読み込みました。")).toBeVisible();
+  await nav.getByText("設定").click();
+  const resetB = page.getByRole("group", { name: "ぼぶ", exact: true }).getByText("初期値に戻す", { exact: true });
+  await resetB.click();
+  await expect(page.getByText(/セリフにも反映しました/)).toBeVisible();
+  await row.getByText("初期値に戻す", { exact: true }).click();
+  await expect(page.getByText(/PSDが異なるため/)).toBeVisible();
+  await expect(page.getByText(/セリフにも反映しました/)).toHaveCount(0);
+  await resetB.click();
+  await expect(page.getByText(/PSDが異なるため/)).toHaveCount(0);
 });
