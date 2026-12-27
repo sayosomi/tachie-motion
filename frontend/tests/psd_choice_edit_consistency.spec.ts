@@ -73,6 +73,11 @@ test("fixed * choice remains independent from the explicitly selected aiueo pose
   await radio(page, "0/1").check();
   await expect(radio(page, "0/1")).toBeChecked();
   await expect(radio(page, "0/0")).not.toBeChecked();
+  // The card preview is independently debounced. Observe its new base
+  // before asking for a pose so it cannot masquerade as the last pose.
+  await expect.poll(() => rendered.at(-1)?.map(x => x.visible))
+    .toEqual([true, false, true, true]);
+  rendered.length = 0;
   await page.getByRole("group", { name: "編集区分" })
     .getByRole("button", { name: "可動レイヤー" }).click();
   await page.getByRole("group", { name: "口の方式" })

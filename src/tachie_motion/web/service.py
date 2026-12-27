@@ -116,6 +116,33 @@ def describe_wav(raw: str) -> dict:
     }
 
 
+def read_registered_wav(raw: str, expected: str) -> bytes:
+    """Return the verified bytes, without reopening a mutable path during delivery."""
+    import os
+
+    path = local_file(raw, ".wav")
+    limit = 128 * 1024 * 1024
+    size = path.stat().st_size
+    if not 0 < size <= limit:
+        raise ValueError("WAV playback requires a file between 1 byte and 128 MiB")
+    changed = "WAVが登録時から変更されています。音声を確認して再登録してください。"
+    if describe_wav(str(path))["source_identity"] != expected:
+        raise ValueError(changed)
+    with path.open("rb") as stream:
+        def verify():
+            info = os.fstat(stream.fileno())
+            identity = (info.st_dev, info.st_ino, info.st_ctime_ns, info.st_size, info.st_mtime_ns)
+            if info.st_size != size or ":".join(map(str, identity)) != expected:
+                raise ValueError(changed)
+
+        verify()
+        data = stream.read(size)
+        verify()
+    if len(data) != size or ":".join(map(str, file_identity(path))) != expected:
+        raise ValueError(changed)
+    return data
+
+
 def describe_wav_lab(raw: str, source_identity: str) -> dict:
     """Inspect exact LAB sibling using the already-registered WAV stat identity.
 

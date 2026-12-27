@@ -259,7 +259,7 @@ test("tiny wheel events accumulate linearly and zoom buttons snap to the next st
   expect((await savedDraft(page)).collection.items[0].thumbnail?.zoom).toBeCloseTo(1.02, 8);
 });
 
-test("asymmetric crop matches detail preview, preset list and WAV choices", async ({ page }) => {
+test("asymmetric crop matches detail preview, preset list", async ({ page }) => {
   await start(page, asymmetricPng);
   await page.getByRole("button", { name: "詳細を編集" }).click();
   const stage = page.locator(".preset-image-viewport");
@@ -275,25 +275,12 @@ test("asymmetric crop matches detail preview, preset list and WAV choices", asyn
   await expect(listFrame.locator("img")).toBeVisible();
   const listCrop = await visibleCrop(listFrame);
 
-  await page.getByRole("button", { name: "セリフ", exact: true }).click();
-  await page.locator("#speech-wav-path-advanced").evaluate(
-    (node) => { (node as HTMLDetailsElement).open = true; });
-  await page.locator("#speech-wav-path").fill("/tmp/test.wav");
-  await page.getByRole("button", { name: "WAVを確認" }).click();
-  const row = page.locator("[data-utterance-id]").first();
-  await expect(row).toBeVisible();
-  await row.locator(".utterance-row-preset .preset-picker-trigger").click();
-  const wavFrame = row.locator(".utterance-row-preset .preset-picker-option .preset-picker-thumb").first();
-  await expect(wavFrame.locator("img")).toBeVisible();
-  const wavCrop = await visibleCrop(wavFrame);
-
   for (const key of ["left", "top", "right", "bottom"] as const) {
     expect(Math.abs(listCrop[key] - expected[key])).toBeLessThan(0.012);
-    expect(Math.abs(wavCrop[key] - expected[key])).toBeLessThan(0.025);
   }
 });
 
-test("non-step wheel crop survives reload and matches preset list and WAV picker", async ({ page }) => {
+test("non-step wheel crop survives reload and matches preset list", async ({ page }) => {
   await start(page, asymmetricPng);
   await page.getByRole("button", { name: "詳細を編集" }).click();
 
@@ -340,16 +327,6 @@ test("non-step wheel crop survives reload and matches preset list and WAV picker
   expect((await savedDraft(page)).collection.items[0].thumbnail).toEqual(saved);
   await assertCrop(page.locator(".preset-card-image.thumbnail-frame").first(), 0.012);
 
-  await page.getByRole("button", { name: "セリフ", exact: true }).click();
-  await page.locator("#speech-wav-path-advanced").evaluate(
-    (node) => { (node as HTMLDetailsElement).open = true; });
-  await page.locator("#speech-wav-path").fill("/tmp/non-step.wav");
-  await page.getByRole("button", { name: "WAVを確認" }).click();
-  const row = page.locator("[data-utterance-id]").first();
-  await expect(row).toBeVisible();
-  await row.locator(".utterance-row-preset .preset-picker-trigger").click();
-  const wavFrame = row.locator(".utterance-row-preset .preset-picker-option .preset-picker-thumb").first();
-  await assertCrop(wavFrame, 0.025);
 });
 
 test("thumbnail crop is persisted and reused by the preset list without changing PSD base", async ({ page }) => {
@@ -381,49 +358,13 @@ test("thumbnail crop is persisted and reused by the preset list without changing
   await page.reload();
   await expect(page.locator(".preset-card")).toHaveCount(1);
   expect((await savedDraft(page)).collection.items[0].thumbnail).toEqual(after.thumbnail);
+  await card.locator(".actions summary").click();
   await card.getByRole("button", { name: "複製" }).click();
   await page.getByRole("button", { name: "← 一覧へ" }).click();
   const copied = (await savedDraft(page)).collection.items;
   expect(copied).toHaveLength(2);
   expect(copied[1].id).not.toBe(copied[0].id);
   expect(copied[1].thumbnail).toEqual(copied[0].thumbnail);
-});
-
-test("WAV choices display per-preset thumbnails and assign by stable ID", async ({ page }) => {
-  await start(page);
-  await page.getByRole("button", { name: "＋ 作成" }).click();
-  await page.locator("#preset-name").fill("にっこり");
-  await page.locator("#preset-name").press("Tab");
-  await expect(page.locator("#preset-name-status")).toHaveText("保存済み");
-  await editAndSave(page);
-  await page.getByRole("button", { name: "← 一覧へ" }).click();
-  const items = (await savedDraft(page)).collection.items;
-  const selectedId = items[1].id;
-  await page.getByRole("button", { name: "セリフ", exact: true }).click();
-  await page.locator("#speech-wav-path-advanced").evaluate(
-    (node) => { (node as HTMLDetailsElement).open = true; });
-  await page.locator("#speech-wav-path").fill("/tmp/音声 が.wav");
-  await page.getByRole("button", { name: "WAVを確認" }).click();
-  const row = page.locator("[data-utterance-id]").first();
-  await expect(row).toBeVisible();
-  const trigger = row.locator(".utterance-row-preset .preset-picker-trigger");
-  await expect(trigger).toHaveAttribute("data-selected-preset-id", items[0].id);
-  await trigger.click();
-  const choices = row.locator(".utterance-row-preset .preset-picker-option");
-  await expect(choices).toHaveCount(2);
-  await expect(choices.locator("img")).toHaveCount(2);
-  const thumb = await choices.first().locator(".preset-picker-thumb").boundingBox();
-  expect(thumb).not.toBeNull();
-  expect(Math.abs(thumb!.width / thumb!.height - 4 / 3)).toBeLessThan(0.02);
-  await expect(choices).toContainText(["通常", "にっこり"]);
-  await choices.filter({ hasText: "にっこり" }).click();
-  await expect(trigger).toHaveAttribute("data-selected-preset-id", selectedId);
-  await expect(trigger).toContainText("にっこり");
-  await expect(trigger.locator("img")).toBeVisible();
-  await page.getByRole("button", { name: "プリセット", exact: true }).click();
-  await page.getByRole("button", { name: "セリフ", exact: true }).click();
-  await expect(row.locator(".utterance-row-preset .preset-picker-trigger"))
-    .toHaveAttribute("data-selected-preset-id", selectedId);
 });
 
 test("invalid saved thumbnail metadata blocks recovery rather than normalizing silently", async ({ page }) => {
@@ -465,17 +406,18 @@ test("character profile round-trip keeps the crop and rejects malformed imported
   await start(page);
   await page.getByRole("button", { name: "詳細を編集" }).click();
   await editAndSave(page);
-  await page.getByRole("button", { name: "JSONを保存" }).click();
+  await page.locator(".character-profile-actions summary").click();
+  await page.getByRole("button", { name: "全キャラを保存" }).click();
   await expect(page.locator(".character-profile-actions [role=status]"))
     .toContainText("JSONを保存しました");
   const json = await page.evaluate(() =>
     (window as Window & { __savedProfile?: string }).__savedProfile!);
   const saved = JSON.parse(json);
-  expect(saved.collection.items[0].thumbnail.zoom).toBe(2);
+  expect(saved.characters[0].profile.collection.items[0].thumbnail.zoom).toBe(2);
   expect(JSON.stringify(saved)).not.toContain("data:image/png");
   const before = await savedDraft(page);
   const corrupt = structuredClone(saved);
-  corrupt.collection.items[0].thumbnail.zoom = 9;
+  corrupt.characters[0].profile.collection.items[0].thumbnail.zoom = 9;
   await page.locator("#character-profile-file").setInputFiles({
     name: "invalid.json", mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(corrupt)),
@@ -488,7 +430,7 @@ test("character profile round-trip keeps the crop and rejects malformed imported
     buffer: Buffer.from(json),
   });
   await expect(page.locator(".character-profile-actions [role=status]"))
-    .toContainText("キャラクター設定JSONを読み込みました");
-  expect((await savedDraft(page)).collection.items[0].thumbnail)
-    .toEqual(saved.collection.items[0].thumbnail);
+    .toContainText("全キャラ設定を読み込みました");
+  const restored = await page.evaluate(() => JSON.parse(localStorage.getItem("tachie-motion.character-drafts.v1")!).groups[0].draft);
+  expect(restored.collection.items[0].thumbnail).toEqual(saved.characters[0].profile.collection.items[0].thumbnail);
 });

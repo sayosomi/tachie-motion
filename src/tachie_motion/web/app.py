@@ -6,7 +6,7 @@ import re
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -25,7 +25,7 @@ from tachie_motion.web.selective_plan import load_saved_movies, verified_reuse
 from tachie_motion.web.export_progress import ExportProgress, ExportCancelled
 from tachie_motion.web.batch_publish import require_batch_recovery_clear
 from tachie_motion.web.service import (
-    describe_psd, describe_wav, describe_wav_lab, load_psd, local_file, preview_mouth,
+    describe_psd, describe_wav, describe_wav_lab, load_psd, local_file, preview_mouth, read_registered_wav,
 )
 
 
@@ -33,7 +33,7 @@ class FileRequest(BaseModel):
     path: str
 
 
-class WavLabRequest(FileRequest):
+class RegisteredWavRequest(FileRequest):
     source_identity: str
 
 
@@ -284,7 +284,7 @@ def wav_info(payload: FileRequest):
 
 
 @app.post("/api/wav-lab")
-def wav_lab_status(payload: WavLabRequest):
+def wav_lab_status(payload: RegisteredWavRequest):
     try:
         return describe_wav_lab(payload.path, payload.source_identity)
     except (ValueError, OSError, RuntimeError, TypeError) as exc:
@@ -292,20 +292,15 @@ def wav_lab_status(payload: WavLabRequest):
 
 
 @app.post("/api/wav-playback")
-def wav_playback(payload: FileRequest):
+def wav_playback(payload: RegisteredWavRequest):
     """Serve only an explicitly requested bounded local WAV for browser listening.
 
     JSON POST keeps arbitrary file paths out of URL history and uses the
     existing same-origin request guard. Source media is never modified.
     """
     try:
-        wav = local_file(payload.path, ".wav")
-        size = wav.stat().st_size
-        if not 0 < size <= 128 * 1024 * 1024:
-            raise ValueError("WAV playback requires a file between 1 byte and 128 MiB")
-        describe_wav(str(wav))  # Refuse a non-WAV file merely renamed with .wav.
-        return FileResponse(
-            wav, media_type="audio/wav",
+        return Response(
+            read_registered_wav(payload.path, payload.source_identity), media_type="audio/wav",
             headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
         )
     except (ValueError, OSError, RuntimeError, TypeError) as exc:
@@ -758,6 +753,45 @@ async def export(payload: ExportRequest):
             "sample_count": result.schedule.sample_count,
         }
     except (ValueError, FileExistsError, OSError, RuntimeError, TypeError) as exc:
+        raise bad_request(exc) from exc
+
+
+class ProductionExportRequest(BaseModel):
+    progress_id: str | None = None
+    project: dict
+    character_id: str | None = None
+    reuse: bool = True
+    output_dir: str
+
+
+@app.post("/api/production/export")
+async def production_export(payload: ProductionExportRequest):
+    from .production_export import export_production
+    try:
+        async with app.state.export_lock:
+            app.state.batch.require_idle()
+            from .production_progress import ProductionProgress
+            registry = app.state.export_progress
+            token = payload.progress_id
+            progress = None
+            if token is not None:
+                registry.start(token, "single")
+                progress = ProductionProgress(registry, token)
+            outcome = "failed"
+            try:
+                result = await asyncio.to_thread(export_production, payload.project, payload.output_dir,
+                                                 payload.character_id, payload.reuse, progress)
+                outcome = "success"
+                return result
+            except ExportCancelled as exc:
+                outcome = "cancelled"
+                raise HTTPException(409, detail=str(exc)) from exc
+            finally:
+                if progress:
+                    registry.finish(token, outcome)
+    except ExportCancelled as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    except (ValueError, OSError, RuntimeError, KeyError, TypeError, AttributeError, IndexError) as exc:
         raise bad_request(exc) from exc
 
 

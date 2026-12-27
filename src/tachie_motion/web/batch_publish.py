@@ -164,6 +164,7 @@ def publish_batch(
     timeline_name: str, original: dict[str, tuple | None],
     expected_stage: dict[str, tuple],
     validate_external: Callable[[bool], None] | None = None,
+    validate_backup: Callable[[str, Path], None] | None = None,
 ) -> str | None:
     """Publish all names or restore the previous set on ordinary exceptions.
 
@@ -225,6 +226,8 @@ def publish_batch(
                     preserve_recovery = True
                     raise FileExistsError("Output changed while backing up: " + target.name)
                 _fsync_regular(saved, original[target.name])
+                if validate_backup:
+                    validate_backup(target.name, saved)
         _fsync_directory(stage)
         _persist_manifest(folder, recovery, targets, original)
         # The manifest and all original hardlinks exist before any rename.
@@ -271,6 +274,10 @@ def publish_batch(
         # steps cheap inode/ctime/size checks suffice; rehashing at each step
         # would cause quadratic IO in the number of reused MOVs.
         check_external(final=True)
+        if validate_backup:
+            for i, target in enumerate(targets):
+                if original[target.name] is not None:
+                    validate_backup(target.name, recovery / ("old-" + str(i)))
     except BaseException as failure:
         try:
             for i in reversed(range(len(targets))):

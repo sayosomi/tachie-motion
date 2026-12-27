@@ -1,5 +1,37 @@
 # Architecture proposal
 
+## 瞬き時間の反映（D43・#77）
+
+設定側で保存が成功した1回だけ、キャラID・PSDパス・指紋の一致する出演キャラのblinkTimingを置き換える。制作JSONの読込時に過去の保存イベントを再適用しない。
+
+## 全キャラの瞬き時間（#77）
+
+瞬き時間の一覧はブラウザのキャラ登録データを参照する。キャラIDで対象を特定して時間のみ更新し、選択と他キャラの設定は維持する。既存の保存値はPSDを再読込せずに表示し、初期値の欠落時は元PSDとの一致を検証してから保存する。
+
+## 3タブとファイル選択履歴（D42・#77）
+
+「セリフ」と「設定」は同じProductionWorkspaceと保存ハンドルを共有する。瞬き時間はキャラ編集側の排他制御下で保存する。PSD／WAV／出力先には用途別のlocalStorageからinitial_dirを渡す。JSONの読み書きは種類ごとに同じFile System Access APIのidを使い、非対応の読込はfile inputを使う。
+
+## 制作JSONの書き出し先と保存キー（D41）
+
+制作v5のトップレベルに任意の outputDir（絶対パス、未指定は省略または空文字）を格納する。JSONの書込ハンドルはメモリだけに保持し、読込確定時に破棄する。
+
+## 同一フォルダへの更新と進捗（D40・#74）
+
+保存先直下の制作名フォルダに全体と個別のOTIOを別名で保存する。署名付き履歴で出力先・対象・素材を照合し、他のOTIOが参照するMOVを保護する。初回はフォルダを排他公開し、更新時はbatch_publishで変更MOVと対象OTIOを順に置換する。progress_idで既存の進捗APIを利用する。
+
+## 差分書き出しと待機MOV（D39・#74）
+
+同一親フォルダ内の同名プロジェクトに対して署名付きOTIO履歴を照合する。発話はキャラID・WAV ID・実効設定と素材、待機はキャラ・プリセット・フレーム数・目の設定と素材で照合。個別出力と全体出力は同じ履歴を利用する。
+
+## 旧版の制作v5の一括書き出し（#70〜#73）
+
+POST /api/production/export は制作v5と保存先を受け取り、既存の書き出しロック下でキャラごとにWAV順に生成する。映像と静止画には同じ固定クロップ・倍率を適用し、音声は話者MOVまたは元WAVを参照する。非公開作業フォルダ内で生成と素材再確認を終え、新規名へ排他的に移動する。既存成果物の更新・履歴再利用は行わない。
+
+## Production v5 audio preview (D38)
+
+The selected row posts its path and registered WAV `source_identity` to `/api/wav-playback` for both playback and waveform display. The server verifies the open file before and after reading at most 128 MiB. It serves the verified bytes directly. Switching rows or leaving production cancels pending audio and stops playback. References below to the separate v4 speech screen and its export controls describe the retired UI.
+
 Status: architecture boundaries include both implemented and proposed features. The Phase 0/1 Python CLI and initial local Web UI/API are implemented, while timeline/project editing remains planned. See [README](../README.md) for usable commands and [ROADMAP](ROADMAP.md) for progress.
 
 ## System

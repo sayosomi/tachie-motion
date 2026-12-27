@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import type { BlinkTiming } from "./blinkTiming";
+import ActionMenu from "./ActionMenu";
+import { currentPresetId, presetUrl } from "./presetNavigation";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import BlinkTimingEditor from "./BlinkTimingEditor";
 import type { Layer } from "./LayerTree";
 import PresetDetail from "./PresetDetail";
 import PresetThumbnail from "./PresetThumbnail";
@@ -13,16 +15,11 @@ import {
   type AiueoKey,
   type Presets, type UnifiedPreset, withDefaultBlinkTiming, setPresetThumbnail,
 } from "./presetModel";
-import { matchesSource, persistMissingBlinkTiming, PresetDraftChangedError, readPresetDraft, writePresetDraft, type PresetDraft } from "./presetDraftStorage";
-import {
-  MAX_PROFILE_SIZE, matchesCharacterProfileSource, parseCharacterProfile,
-  serializeCharacterProfile, validateCharacterProfileOpenTargets,
-} from "./characterProfile";
-import { saveCharacterProfileFile } from "./characterProfileSave";
+import { matchesSource, persistMissingBlinkTiming, PresetDraftChangedError, readPresetDraft, writePresetDraft, type PresetDraft, type PresetDraftStore } from "./presetDraftStorage";
 import { effectiveMouthGroups, effectiveEyeGroups, setMouthGroups, setEyeGroups,
   validMotionGroups } from "./motionGroups";
 import { validatePsdChoices } from "./psdChoice";
-import { wavFilename, type UtteranceItem } from "./utteranceItems";
+
 
 type PsdData = {
   width: number; height: number; fingerprint: string; source_identity?: string;
@@ -47,9 +44,19 @@ function signature(preset: UnifiedPreset): string {
 
 const empty: Presets = { items: [], defaultId: null };
 
-export default function PresetWorkspace({ utterances, isWavRegistrationPending }: {
-  utterances: readonly UtteranceItem[];
-  isWavRegistrationPending: () => boolean;
+export type InitialRegistration = {
+  pending: boolean;
+  restoring?: boolean;
+  failed: boolean;
+  draft: PresetDraft | null;
+};
+
+export default function PresetWorkspace({ settings, characterName, draftStore, characterId, onInitialRegistration }: {
+  settings: boolean;
+  characterName?: string;
+  draftStore?: PresetDraftStore;
+  characterId: string | null;
+  onInitialRegistration?: (state: InitialRegistration) => void;
 }) {
   const [psdPath, setPsdPath] = useState("");
   const [loadedPath, setLoadedPath] = useState("");
@@ -61,21 +68,39 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
   const [collection, setCollection] = useState<Presets>(empty);
   const [previews, setPreviews] = useState<Record<string, PreviewRecord>>({});
   const [activeId, setActiveId] = useState<string | null>(
-    () => new URLSearchParams(location.search).get("preset"),
+    () => currentPresetId(characterId),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
   const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
   const [restoreMessage, setRestoreMessage] = useState("");
-  const [profileMessage, setProfileMessage] = useState("");
   const [invalidRecovery, setInvalidRecovery] = useState(false);
   const [checkingRecovery, setCheckingRecovery] = useState(true);
   const savedRecovery = useRef<PresetDraft | null>(null);
-  const profileFileInput = useRef<HTMLInputElement>(null);
-  const savingProfileRef = useRef(false);
-  const [savingProfile, setSavingProfile] = useState(false);
   const editVersion = useRef(0);
+  const pickerVersion = useRef(0);
+  // An old legacy editor can finish loading after a different editor has
+  // saved to the same key. Invalidate it synchronously on unmount.
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  // Only a PSD actually open in this editor may seed the first character.
+  useLayoutEffect(() => {
+    if (!onInitialRegistration) return;
+    onInitialRegistration({
+      pending: checkingRecovery || busy,
+      restoring: checkingRecovery,
+      failed: !psd && (invalidRecovery || !!savedRecovery.current),
+      draft: psd?.fingerprint && loadedPath
+        ? { version: 2, path: loadedPath, fingerprint: psd.fingerprint, collection, nameDrafts,
+            ...(!collection.items.length && { emptyLayerPaths: psd.layers.map(l => l.path) }) }
+        : null,
+    });
+  }, [onInitialRegistration, checkingRecovery, busy, invalidRecovery, psd, loadedPath, collection, nameDrafts]);
+
   const pendingNameEdit = collection.items.some((preset) =>
     Object.hasOwn(nameDrafts, preset.id) && nameDrafts[preset.id] !== preset.name);
   const hasUnsavedChanges = dirty || pendingNameEdit;
@@ -85,7 +110,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
   useEffect(() => {
     let cancelled = false;
     let saved: PresetDraft | null = null;
-    try { saved = readPresetDraft(); }
+    try { saved = draftStore ? draftStore.read() : readPresetDraft(); }
     catch (err) {
       setInvalidRecovery(true);
       setRestoreMessage((err instanceof Error ? err.message : String(err))
@@ -101,7 +126,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
     setBusy(true);
     api<PsdData>("psd", { path: recovery.path })
       .then((data) => {
-        if (cancelled) return;
+        if (cancelled || !mounted.current) return;
         if (!matchesSource(recovery, data.fingerprint, data.layers)) {
           setRestoreMessage(data.fingerprint !== recovery.fingerprint
             ? "PSDが変更されています。保存済みの編集内容は保持していますが、復元はしていません。"
@@ -112,7 +137,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
         }
         // Never display the default as saved until its durable write succeeds.
         let restored: PresetDraft;
-        try { restored = persistMissingBlinkTiming(recovery, data.fingerprint, data.layers); }
+        try { restored = persistMissingBlinkTiming(recovery, data.fingerprint, data.layers, draftStore); }
         catch (err) {
           setRestoreMessage(err instanceof PresetDraftChangedError ? err.message :
             "初期の瞬き時間を保存できないため復元を中止しました。保存済みデータは保持しています。");
@@ -142,7 +167,8 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
     path: string = loadedPath, fingerprint: string | undefined = psd?.fingerprint): boolean {
     if (!path || !fingerprint) return false;
     try {
-      writePresetDraft({ version: 2, path, fingerprint, collection: next, nameDrafts: drafts });
+      (draftStore?.write ?? writePresetDraft)({ version: 2, path, fingerprint, collection: next, nameDrafts: drafts,
+        ...(!next.items.length && psd && { emptyLayerPaths: psd.layers.map(l => l.path) }) });
       return true;
     } catch {
       setError("ブラウザに自動保存できません。再読み込み前に空き容量・保存設定を確認してください。");
@@ -151,16 +177,13 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
   }
 
   useEffect(() => {
-    const sync = () => setActiveId(new URLSearchParams(location.search).get("preset"));
+    const sync = () => setActiveId(currentPresetId(characterId));
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
-  }, []);
+  }, [characterId]);
 
   function navigate(id: string | null) {
-    const next = new URL(window.location.href);
-    if (id) next.searchParams.set("preset", id);
-    else next.searchParams.delete("preset");
-    window.history.pushState(null, "", next.pathname + next.search);
+    window.history.pushState(null, "", presetUrl(id, characterId));
     setActiveId(id);
   }
 
@@ -168,18 +191,32 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
     // Finder paths are exact, including significant leading/trailing spaces.
     // Trim only freeform manual input, never a value returned by the OS.
     const requested = sourcePath ?? psdPath.trim();
-    if (!requested || busy || checkingRecovery) return false;
+    if (!mounted.current || !requested || busy || checkingRecovery) return false;
     if (sourceChanged && !discardSaved) {
-      setError("元PSDが変更されています。旧レイヤー設定は自動適用しません。新規に読み込むには明示的に破棄を選んでください。");
+      setError(draftStore
+        ? "元PSDが変更されています。現在の設定は保持しています。変更後のPSDは新しいキャラとして追加してください。"
+        : "元PSDが変更されています。旧レイヤー設定は自動適用しません。新規に読み込むには明示的に破棄を選んでください。");
       return false;
     }
     if (invalidRecovery && !discardSaved) {
       setError("保存済みデータが不正です。「保存済みを破棄して新規」を選ぶまで上書きしません。");
       return false;
     }
-    const recovery = savedRecovery.current;
+    let recovery = savedRecovery.current;
+    if (draftStore) {
+      // An ordinary scoped reload must never replace this character's source.
+      try { recovery = draftStore.read(); }
+      catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        return false;
+      }
+      if (recovery && requested !== recovery.path) {
+        setError("別のPSDを使う場合は、新しいキャラを追加してください。現在の設定は保持しています。");
+        return false;
+      }
+    }
     const recoveringSameSource = !!recovery && !discardSaved && requested === recovery.path;
-    if (discardSaved || (psd && (hasUnsavedChanges || requested !== loadedPath))
+    if (discardSaved || (!draftStore && psd && (hasUnsavedChanges || requested !== loadedPath))
         || (recovery && !recoveringSameSource)) {
       if (!window.confirm("保存済みのプリセットを破棄してPSDを読み込みますか？")) return false;
     }
@@ -188,6 +225,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
     setError("");
     try {
       const data = await api<PsdData>("psd", { path: requested });
+      if (!mounted.current) return false;
       if (!data.fingerprint) throw new Error("このWeb UIのAPIが古いため、プリセットを読み込めません");
       if (editVersion.current !== startingVersion) {
         throw new Error("PSD読み込み中にプリセットが変更されたため、読み込み結果を破棄しました。編集内容は保持しています。");
@@ -200,7 +238,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
               ? "保存済みの口・目の動作対象グループが競合、または不正です。保存データは保持しています。"
               : "PSDのレイヤー構造、口形参照、または*・!の保存状態が一致しません。保存データは保持しています。");
         }
-        const restored = persistMissingBlinkTiming(recovery, data.fingerprint, data.layers);
+        const restored = persistMissingBlinkTiming(recovery, data.fingerprint, data.layers, draftStore);
         setPsd(data);
         setLoadedPath(requested);
         setPsdPath(requested);
@@ -231,91 +269,6 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function saveCharacterProfile() {
-    if (!psd || busy || checkingRecovery || savingProfileRef.current) return;
-    if (pendingNameEdit) {
-      setError("名前の編集中です。変更を確定してからJSONを保存してください。");
-      return;
-    }
-    let json: string;
-    try {
-      json = serializeCharacterProfile(loadedPath, psd.fingerprint, psd.layers, collection);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      return;
-    }
-    savingProfileRef.current = true;
-    setSavingProfile(true);
-    setError("");
-    setProfileMessage("保存場所とファイル名を選択してください。");
-    try {
-      const result = await saveCharacterProfileFile(json);
-      setProfileMessage(result.status === "saved"
-        ? "JSONを保存しました：" + result.filename : "JSONの保存をキャンセルしました。");
-    } catch (err) {
-      setProfileMessage("");
-      setError("JSONを保存できませんでした：" + (err instanceof Error ? err.message : String(err)));
-    } finally {
-      savingProfileRef.current = false;
-      setSavingProfile(false);
-    }
-  }
-
-  async function importCharacterProfile(file: File) {
-    if (busy || checkingRecovery) return;
-    const startVersion = editVersion.current;
-    setBusy(true);
-    setError("");
-    setProfileMessage("");
-    try {
-      if (file.size > MAX_PROFILE_SIZE) throw new Error("キャラクター設定JSONが大きすぎます");
-      const profile = parseCharacterProfile(await file.text());
-      let data: PsdData;
-      try {
-        data = await api<PsdData>("psd", { path: profile.source.path });
-      } catch {
-        throw new Error("JSONが参照するPSDを開けません。元の場所にあるか確認してください。編集内容は保持しています。");
-      }
-      if (!matchesCharacterProfileSource(profile, profile.source.path, data.fingerprint, data.layers)) {
-        throw new Error("PSDの内容またはレイヤー構造が保存時と一致しません。編集内容は保持しています。");
-      }
-      validateCharacterProfileOpenTargets(profile, data.layers);
-      if (editVersion.current !== startVersion) {
-        throw new Error("読込み中に編集内容が変更されたため、JSONの反映を中止しました。");
-      }
-      if ((psd || savedRecovery.current || invalidRecovery) &&
-          !window.confirm("現在のプリセット編集内容を、選択したキャラクター設定JSONで置き換えますか？")) {
-        return;
-      }
-      if (editVersion.current !== startVersion) {
-        throw new Error("読込み中に編集内容が変更されたため、JSONの反映を中止しました。");
-      }
-      // Durable recovery write first: on storage failure keep the current UI.
-      const importedCollection = withDefaultBlinkTiming(profile.collection);
-      writePresetDraft({
-        version: 2, path: profile.source.path, fingerprint: profile.source.fingerprint,
-        collection: importedCollection, nameDrafts: {},
-      });
-      editVersion.current += 1;
-      setPsd(data);
-      setPsdPath(profile.source.path);
-      setLoadedPath(profile.source.path);
-      setCollection(importedCollection);
-      setNameDrafts({});
-      setPreviews({});
-      setDirty(false);
-      savedRecovery.current = null;
-      setInvalidRecovery(false);
-      setRestoreMessage("");
-      setProfileMessage("キャラクター設定JSONを読み込みました。");
-      navigate(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -357,8 +310,8 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
   function changeNameDraft(id: string, name: string) {
     editVersion.current += 1;
     const drafts = { ...nameDrafts, [id]: name };
-    persist(collection, drafts);
-    setNameDrafts(drafts);
+    const saved = persist(collection, drafts);
+    if (saved || !draftStore) setNameDrafts(drafts);
   }
 
   const pending = psd && collection.items.find((preset) => {
@@ -416,7 +369,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
   function add() {
     if (!psd) return;
     const preset = createPreset(availablePresetName(collection, "新しいプリセット"), psd.layers);
-    updatePresets(appendPreset(collection, preset));
+    if (!updatePresets(appendPreset(collection, preset))) return;
     if (preset.base.every((state, i) => state.visible === psd.layers[i].visible)) {
       setPreviews((old) => ({
         ...old, [preset.id]: { signature: signature(preset), image: psd.preview },
@@ -429,7 +382,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
     const next = duplicatePreset(collection, id);
     const copy = next.items.find((preset) => !collection.items.some((old) => old.id === preset.id));
     if (!copy) return;
-    updatePresets(next);
+    if (!updatePresets(next)) return;
     const sourceCache = previews[id];
     if (sourceCache && sourceCache.signature === signature(copy)) {
       setPreviews((old) => ({ ...old, [copy.id]: { ...sourceCache } }));
@@ -440,17 +393,6 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
   function remove(id: string) {
     const name = collection.items.find((preset) => preset.id === id)?.name;
     if (!name) return;
-    if (isWavRegistrationPending()) {
-      setError("WAVを登録中です。登録完了後にプリセットの使用状況を確認してから削除してください。");
-      return;
-    }
-    const users = utterances.filter((item) => item.presetId === id ||
-      (item.presetChanges ?? []).some((point) => point.presetId === id));
-    if (users.length) {
-      const names = users.slice(0, 3).map((item) => wavFilename(item.wavPath)).join("、");
-      setError(`プリセット「${name}」はセリフのWAV ${users.length}件で使用中です（${names}${users.length > 3 ? "、ほか" : ""}）。「セリフ」で初期プリセットと編集点の割り当てを変更してから削除してください。`);
-      return;
-    }
     if (!window.confirm("プリセット「" + name + "」を削除しますか？")) return;
     const drafts = { ...nameDrafts };
     delete drafts[id];
@@ -469,58 +411,51 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
     && previews[active.id]?.signature === signature(active)
     ? previews[active.id] : undefined;
 
-  return <main className="app preset-workspace" data-preview-renderer={sourceChanged ? "stale" : previewLoading ? "loading" : browserRenderer ? "canvas" : "python"}>
-    <header className="topbar">
-      <div className="brand"><span className="brand-mark">t</span><span>tachie-motion</span></div>
-    </header>
-    <div className="intro"><h1>プリセット</h1></div>
-    <p className="notice session-notice" role="note">このブラウザに自動保存します。PSD原本は変更しません。</p>
-    {checkingRecovery && <p role="status" className="hint">前回の編集を確認中…</p>}
-    {restoreMessage && <p role="status" className="hint">{restoreMessage}</p>}
-    {(invalidRecovery || savedRecovery.current || sourceChanged) && !busy && <button
-      type="button" className="secondary" onClick={() => { void loadPsd(true); }}>
-      保存済みを破棄して新規
-    </button>}
-    {error && <div className="notice error preset-error-toast" role="alert">
+  const notice = error && <div className="notice error preset-error-toast" role="alert">
       <span>{error}</span>
       <button type="button" className="secondary" aria-label="エラーを閉じる"
         onClick={() => setError("")}>閉じる</button>
-    </div>}
+    </div>;
+  if (settings) return <>
+    {notice}
+    {psd && !sourceChanged && !busy && !checkingRecovery
+      ? <BlinkTimingEditor timing={collection.blinkTiming}
+          onSave={timing => updatePresets({ ...collection, blinkTiming: timing })} />
+      : <p className="hint">{checkingRecovery || busy ? "PSDを確認中…" : "キャラクターで立ち絵PSDを確認してください。"}</p>}
+  </>;
+
+  return <main className="app preset-workspace" data-preview-renderer={sourceChanged ? "stale" : previewLoading ? "loading" : browserRenderer ? "canvas" : "python"}>
+    <h1>{characterName ?? "プリセット"}</h1>
+    {checkingRecovery && <p role="status" className="hint">前回の編集を確認中…</p>}
+    {restoreMessage && <p role="status" className="hint">{restoreMessage}</p>}
+    {!draftStore && (invalidRecovery || savedRecovery.current || sourceChanged) && !busy && <button
+      type="button" className="secondary" onClick={() => { void loadPsd(true); }}>
+      保存済みを破棄して新規
+    </button>}
+    {notice}
     {sourceChanged && <p className="notice error" role="alert">
       PSDの外部変更または同一性確認の失敗を検出しました。古いプレビューを停止しました。PSDを再読み込みしてください。
       編集内容は自動保存された状態のまま保持しています。
     </p>}
-    <section className="panel preset-import">
+    <section className={psd ? "panel preset-import loaded" : "panel preset-import"}>
       <div className="panel-heading"><h2>PSD</h2></div>
-      <NativeFilePicker id="preset-psd-path" kind="psd" label="立ち絵PSD"
+      <NativeFilePicker id="preset-psd-path" kind="psd" acceptDrop label="立ち絵PSD"
         value={psdPath} disabled={busy || checkingRecovery}
         onChange={changePsdPath}
-        onSelected={(path) => loadPsd(false, path)}
+        onPickStart={() => {
+          pickerVersion.current = editVersion.current;
+          return true;
+        }}
+        onSelected={(path) => {
+          if (pickerVersion.current !== editVersion.current) {
+            setError("PSDの選択中にプリセットが変更されました。編集内容を保持し、読み込みを中止しました。");
+            return false;
+          }
+          return loadPsd(false, path);
+        }}
         onApply={() => { void loadPsd(); }} applyLabel={busy ? "読み込み中…" : "読み込む"} />
       {psd && <p className="meta">キャンバス {psd.width} × {psd.height} px ／ レイヤー {psd.layers.length}件</p>}
       {psd && psdPath !== loadedPath && <p className="hint warning">新しいPSDパスを入力中です。読み込むまでは現在のプリセットを保持します。</p>}
-    </section>
-    <section className="panel character-profile-actions">
-      <div className="panel-heading">
-        <h2>キャラクター設定</h2>
-        <div className="profile-file-actions">
-          <button type="button" className="secondary" onClick={() => { void saveCharacterProfile(); }}
-            disabled={!psd || busy || checkingRecovery || savingProfile}>{savingProfile ? "保存中…" : "JSONを保存"}</button>
-          <button type="button" className="secondary"
-            disabled={busy || checkingRecovery || savingProfile}
-            onClick={() => profileFileInput.current?.click()}>JSONを読み込む</button>
-          <input ref={profileFileInput} id="character-profile-file" type="file" hidden
-            accept=".json,application/json" disabled={busy || checkingRecovery || savingProfile}
-            aria-label="キャラクター設定JSONファイル"
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              if (file) void importCharacterProfile(file);
-            }} />
-        </div>
-      </div>
-      <p className="hint profile-hint">保存時にファイル名と保存先を選択できます。読み込みには元のPSDが必要です。</p>
-      {profileMessage && <p className="hint profile-status" role="status">{profileMessage}</p>}
     </section>
     {psd && active ? <PresetDetail
       preset={active} layers={psd.layers} preview={activePreview?.image}
@@ -562,9 +497,6 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
         updatePresets(setBaseLayerChoice(collection, active.id, psd.layers, path, visible))}
       mouthGroups={effectiveMouthGroups(collection, psd.layers)}
       eyeGroups={effectiveEyeGroups(collection, psd.layers)}
-      blinkTiming={collection.blinkTiming}
-      onBlinkTimingChange={(timing: BlinkTiming) =>
-        updatePresets({ ...collection, blinkTiming: timing })}
       onMouthGroupsChange={(groups) =>
         updatePresets(setMouthGroups(collection, psd.layers, groups))}
       onEyeGroupsChange={(groups) =>
@@ -586,7 +518,7 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
        onDelete={() => remove(active.id)}
     /> : psd && <section className="panel preset-list-section">
       <div className="preset-list-header">
-        <h2>一覧</h2>
+        <h2>プリセット一覧 <small>{collection.items.length}</small></h2>
         <button type="button" className="primary preset-add" onClick={add}>＋ 作成</button>
       </div>
       {collection.items.length === 0 && <p className="empty-state">プリセットがありません。</p>}
@@ -602,10 +534,13 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
               const source = e.dataTransfer.getData("text/x-tachie-preset");
               if (source) updatePresets(reorderPresets(collection, source, preset.id));
             }}>
+            <button className="open-preset" aria-label="詳細を編集" title={preset.name + " を編集"}
+              onClick={() => navigate(preset.id)}>
             <PresetThumbnail className="preset-card-image" image={thumb}
               view={preset.thumbnail} alt={preset.name + " のサムネイル"}
               fallback={sourceChanged ? "PSDを再読み込みしてください" :
                 cache?.error || "プレビューを更新中…"} />
+            </button>
             <div className="preset-card-body">
               <div className="preset-card-title">
                 <button type="button" className="preset-drag-handle" draggable
@@ -618,22 +553,18 @@ export default function PresetWorkspace({ utterances, isWavRegistrationPending }
                 <strong>{preset.name}</strong>
                 {collection.defaultId === preset.id && <span className="preset-default-label">既定</span>}
               </div>
-              <div className="preset-card-buttons">
-                <button type="button" onClick={() => navigate(preset.id)}>詳細を編集</button>
+              <ActionMenu label="プリセット操作">
                 <button type="button" className="secondary" onClick={() => duplicate(preset.id)}>複製</button>
                 <button type="button" className="secondary" disabled={collection.defaultId === preset.id}
                   onClick={() => updatePresets({ ...collection, defaultId: preset.id })}>既定にする</button>
-              </div>
-              <div className="preset-order-actions">
-                <span className="hint preset-order-label">順番</span>
                 <button type="button" className="secondary" disabled={index === 0}
                   aria-label={preset.name + " を上へ移動"}
-                  onClick={() => updatePresets(movePreset(collection, preset.id, -1))}>↑</button>
+                  onClick={() => updatePresets(movePreset(collection, preset.id, -1))}>上へ移動</button>
                 <button type="button" className="secondary" disabled={index === collection.items.length - 1}
                   aria-label={preset.name + " を下へ移動"}
-                  onClick={() => updatePresets(movePreset(collection, preset.id, 1))}>↓</button>
+                  onClick={() => updatePresets(movePreset(collection, preset.id, 1))}>下へ移動</button>
                 <button type="button" className="secondary" onClick={() => remove(preset.id)}>削除</button>
-              </div>
+              </ActionMenu>
             </div>
           </div>;
         })}

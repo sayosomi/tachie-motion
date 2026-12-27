@@ -1,0 +1,93 @@
+"""Verified v5 MOV references in a stable project folder."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+
+from .production_publish import ProductionPublication
+from .selective_attestation import authenticated_timeline, sign_timeline
+from .selective_recipe import digest_regular_file
+
+_HISTORY = "tachie_production_v5"
+_REVISION = "prores-cast-blink-1"
+
+
+def _read(path):
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 128 * 1024 * 1024:
+            return {}
+        data = stream.read(info.st_size)
+    doc = json.loads(data)
+    if authenticated_timeline(doc):
+        return doc
+    return {}
+
+
+def _recipe_key(recipe):
+    data = json.dumps([_REVISION, recipe], sort_keys=True, default=str, allow_nan=False)
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+class ProductionHistory:
+    def __init__(self, stage, destination, title, reuse, actor, progress):
+        self.stage = stage
+        self.destination = destination
+        self.records = {}
+        self.candidates = {}
+        self.sources = {}
+        self.checked = {}
+        self.reused = 0
+        self.publication = ProductionPublication(destination, title, actor, _read)
+        self.progress = progress
+        if reuse:
+            self.candidates = self.publication.candidates
+
+    def source(self, path):
+        path = Path(path)
+        if path not in self.sources:
+            self.sources[path] = digest_regular_file(path)
+        return self.sources[path].sha256
+
+    def reserve(self, recipe):
+        # Another wait may need this MOV after its former slot changes duration.
+        self.publication.protected.update(self.candidates.get(_recipe_key(recipe), {}))
+
+    def materialize(self, name, recipe, render, slot):
+        slot = hashlib.sha256(json.dumps(slot).encode()).hexdigest()
+        key = _recipe_key(recipe)
+        if key in self.records:
+            return self.records[key][0]
+        for previous in self.candidates.get(key, {}).values():
+            path = Path(previous["path"])
+            try:
+                if (path.name not in self.publication.original and path.parent == self.destination and not path.parent.is_symlink()
+                        and path.suffix == ".mov" and path.resolve(strict=True) == path):
+                    digest = digest_regular_file(path)
+                    if digest.sha256 == previous["sha256"]:
+                        self.checked[path] = digest
+                        self.publication.protected.add(path)
+                        self.records[key] = (path, dict(previous, slot=slot))
+                        self.reused += 1
+                        return path
+            except (OSError, ValueError):
+                pass
+        name = self.publication.allocate(name, slot)
+        path = self.stage / name
+        render(path)
+        digest = digest_regular_file(path)
+        self.checked[path] = digest
+        self.records[key] = (path, dict(slot=slot, path=str(self.destination / name), sha256=digest.sha256))
+        return path
+
+    def attach(self, doc):
+        doc["metadata"][_HISTORY] = {key: record for key, (_, record) in self.records.items()}
+        doc["metadata"]["tachie_scope"] = self.publication.scope
+        sign_timeline(doc)
+
+    def verify(self):
+        for path, expected in (*self.sources.items(), *self.checked.items()):
+            if digest_regular_file(path) != expected:
+                raise ValueError("書き出し中に素材またはMOVが変更されました。")

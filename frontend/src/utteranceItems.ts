@@ -80,5 +80,5 @@ export function reorderUtterances(
 }
 
 export function wavFilename(path: string): string {
-  return path.split(/[\\/]/).at(-1) || path;
+  return path.split(path.startsWith("/") ? "/" : /[\\/]/).at(-1) || path;
 }

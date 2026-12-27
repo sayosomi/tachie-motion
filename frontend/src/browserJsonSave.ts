@@ -4,7 +4,7 @@ type SaveWriter = {
   close(): Promise<void>;
   abort(): Promise<void>;
 };
-type SaveHandle = {
+export type SaveHandle = {
   name: string;
   createWritable(): Promise<SaveWriter>;
 };
@@ -15,10 +15,11 @@ type SavePickerWindow = Window & {
     types: { description: string; accept: Record<string, string[]> }[];
   }) => Promise<SaveHandle>;
 };
-export type JsonSaveResult = { status: "saved"; filename: string } | { status: "cancelled" };
+export type JsonSaveResult = { status: "saved"; filename: string; handle: SaveHandle } | { status: "cancelled" };
 
 export async function saveJsonFile(json: string, id: string,
-  suggestedName: string, description: string): Promise<JsonSaveResult> {
+  suggestedName: string, description: string, previous?: SaveHandle | null): Promise<JsonSaveResult> {
+  if (previous) return writeJson(previous, json);
   const browser = window as SavePickerWindow;
   if (!browser.showSaveFilePicker) {
     throw new Error("このブラウザでは保存先を選ぶ標準ダイアログを利用できません。デスクトップ版ChromeまたはEdgeで開いてください。");
@@ -36,6 +37,10 @@ export async function saveJsonFile(json: string, id: string,
     }
     throw error;
   }
+  return writeJson(handle, json);
+}
+
+async function writeJson(handle: SaveHandle, json: string): Promise<JsonSaveResult> {
   let writer: SaveWriter | undefined;
   try {
     writer = await handle.createWritable();
@@ -47,5 +52,5 @@ export async function saveJsonFile(json: string, id: string,
     }
     throw error;
   }
-  return { status: "saved", filename: handle.name };
+  return { status: "saved", filename: handle.name, handle };
 }
