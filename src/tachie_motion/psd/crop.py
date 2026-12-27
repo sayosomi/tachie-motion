@@ -5,11 +5,13 @@ uses the same origin and dimensions, regardless of active visibility.
 """
 
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 
 from psd_tools import PSDImage
 
 from tachie_motion.psd.bounds import Box, FixedBounds, compute_fixed_bounds, leaf_bboxes
+from tachie_motion.psd.pose_cache import active_pose
 from tachie_motion.psd.raster import composite_rgba
 
 
@@ -31,6 +33,15 @@ def write_fixed_crop_png(
     the union, so verify the alpha extent in the freshly rendered full canvas.
     This only checks the current visible state; other states must be sampled.
     """
+    pose = active_pose(psd, padding)
+    if pose:
+        cache, key = pose
+        entry = cache.get(key)
+        if entry is not None:
+            png, report = entry
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_bytes(png)
+            return report
     bounds = compute_fixed_bounds(
         leaf_bboxes(psd),
         canvas_width=psd.width,
@@ -55,8 +66,17 @@ def write_fixed_crop_png(
             )
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    full.crop(bounds.box).save(output)
-    return CropReport(bounds=bounds, alpha_box=alpha_box)
+    image = full.crop(bounds.box)
+    report = CropReport(bounds=bounds, alpha_box=alpha_box)
+    if pose and bounds.width * bounds.height * 4 <= cache.max_bytes:
+        with BytesIO() as buffer:
+            image.save(buffer, format="PNG")
+            png = buffer.getvalue()
+        output.write_bytes(png)
+        cache.insert(key, png, report)
+    else:
+        image.save(output)
+    return report
 
 
 def scale_crop(path: Path, divisor: int) -> None:
