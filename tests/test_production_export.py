@@ -87,7 +87,12 @@ class ProductionTests(unittest.TestCase):
     def test_separate_tracks_single_pcm_and_waits(self):
         with tempfile.TemporaryDirectory() as root:
             project = fixture(Path(root))
-            result = export_production(project, root)
+            from unittest.mock import patch
+            from tachie_motion.psd import crop
+            with patch.object(crop, "composite_rgba", wraps=crop.composite_rgba) as render:
+                result = export_production(project, root)
+                # Two PSDs with identical layer paths, two eye states per PSD.
+                self.assertEqual(render.call_count, 4)
             self.assertEqual((result["movies"], result["waits"]), (6, 4))
             tracks = json.loads(Path(result["otio"]).read_text())["tracks"]["children"]
             self.assertEqual([t["kind"] for t in tracks], ["Video", "Video", "Audio", "Audio", "Audio"])

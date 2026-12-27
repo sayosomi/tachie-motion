@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import stat
 
+from tachie_motion.psd.pose_cache import PoseCache
 from .production_publish import ProductionPublication
 from .selective_attestation import authenticated_timeline, sign_timeline
 from .selective_recipe import digest_regular_file
@@ -33,6 +34,7 @@ def _recipe_key(recipe):
 
 class ProductionHistory:
     def __init__(self, stage, destination, title, reuse, actor, progress):
+        self.poses = PoseCache()
         self.stage = stage
         self.destination = destination
         self.records = {}
@@ -76,7 +78,8 @@ class ProductionHistory:
                 pass
         name = self.publication.allocate(name, slot)
         path = self.stage / name
-        render(path)
+        with self.poses.for_source(recipe["psd"]):
+            render(path)
         digest = digest_regular_file(path)
         self.checked[path] = digest
         self.records[key] = (path, dict(slot=slot, path=str(self.destination / name), sha256=digest.sha256))
