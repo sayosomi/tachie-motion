@@ -48,7 +48,7 @@ def thumbnail(psd: PSDImage) -> str:
         return "data:image/png;base64," + b64encode(stream.getvalue()).decode("ascii")
 
 
-def describe_psd(raw: str) -> dict:
+def describe_psd(raw: str, *, include_preview: bool = True) -> dict:
     source = local_file(raw, ".psd")
     # Share the single-frame lock with preset requests. Never seed a frame
     # whose source changed during loading, compositing or PNG encoding.
@@ -64,22 +64,24 @@ def describe_psd(raw: str) -> dict:
             data["path"] = "/".join(map(str, summary.index_path))
             del data["index_path"]
             layers.append(data)
-        states = tuple(LayerState(summary.index_path, summary.visible)
-                       for summary in summaries)
-        preview, candidate = prepare_initial(
-            psd, str(source), identity, states,
-            fallback=lambda: thumbnail(psd),
-        )
+        if include_preview:
+            states = tuple(LayerState(summary.index_path, summary.visible)
+                           for summary in summaries)
+            preview, candidate = prepare_initial(
+                psd, str(source), identity, states,
+                fallback=lambda: thumbnail(psd),
+            )
         if file_identity(source) != identity:
             raise ValueError("PSD changed during preview; reload before editing")
-        publish(candidate)
+        if include_preview:
+            publish(candidate)
     return {
         "width": psd.width,
         "height": psd.height,
         "layers": layers,
         "fingerprint": f"{identity[3]}:{identity[4]}",
         "source_identity": ":".join(map(str, identity)),
-        "preview": preview,
+        **({"preview": preview} if include_preview else {}),
     }
 
 

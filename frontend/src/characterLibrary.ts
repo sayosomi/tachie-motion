@@ -28,7 +28,7 @@ export function profileFromDraft(group: CharacterDraftGroup): CharacterProfile {
 export async function verifyProfile(profile: CharacterProfile) {
   const { path } = profile.source;
   const result = await fetch("/api/psd", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, include_preview: false }),
   });
   if (!result.ok) throw new Error("元PSDを開けません。ファイルの場所を確認してください。");
   const { layers, fingerprint } = await result.json() as { layers: Layer[]; fingerprint: string };

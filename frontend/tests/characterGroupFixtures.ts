@@ -18,8 +18,9 @@ function response(path: string) {
 }
 async function mocks(page: Page) {
   await page.route("**/api/psd", (route) => {
-    const path = (route.request().postDataJSON() as { path: string }).path;
-    return route.fulfill({ json: response(path) });
+    const { path, include_preview } = route.request().postDataJSON();
+    const json = response(path);
+    return route.fulfill({ json: include_preview === false ? { ...json, preview: undefined } : json });
   });
   await page.route("**/api/preset-preview", (route) => route.fulfill({ json: { preview: png } }));
 }

@@ -33,6 +33,10 @@ class FileRequest(BaseModel):
     path: str
 
 
+class PsdRequest(FileRequest):
+    include_preview: bool = True
+
+
 class RegisteredWavRequest(FileRequest):
     source_identity: str
 
@@ -233,9 +237,9 @@ def health():
 
 
 @app.post("/api/psd")
-def psd_info(payload: FileRequest):
+def psd_info(payload: PsdRequest):
     try:
-        return describe_psd(payload.path)
+        return describe_psd(payload.path, include_preview=payload.include_preview)
     except (ValueError, OSError, RuntimeError, TypeError) as exc:
         raise bad_request(exc) from exc
 

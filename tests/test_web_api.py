@@ -79,6 +79,19 @@ class WebServiceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "TACHIE_TAILSCALE_ORIGIN"):
                     configured_tailscale_origin()
 
+    def test_metadata_omits_only_preview_and_checks_source(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = str(fixture(Path(temp))[0])
+            expected = describe_psd(path)
+            del expected["preview"]
+            with patch("tachie_motion.web.service.prepare_initial") as render:
+                self.assertEqual(describe_psd(path, include_preview=False), expected)
+                render.assert_not_called()
+            with patch("tachie_motion.web.service.file_identity",
+                       side_effect=[(0,)*5, (0,)*5, (1,)*5]):
+                with self.assertRaisesRegex(ValueError, "PSD changed"):
+                    describe_psd(path, include_preview=False)
+
     def test_psd_tree_and_preview_keep_source_immutable(self):
         with tempfile.TemporaryDirectory() as temp:
             psd, wav, closed, opened = fixture(Path(temp))
