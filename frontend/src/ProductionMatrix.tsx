@@ -1,5 +1,8 @@
 import { useState, type DragEvent } from "react";
 import { reorderProjectWavs, resolveWaitSeconds, type NextProjectFile } from "./multiProjectFile";
+import { useWavSelection } from "./useWavSelection";
+import WavBatchBar from "./WavBatchBar";
+import { applyBatch } from "./productionBatch";
 import { removeProductionWav } from "./multiProjectEditing";
 import { wavFilename } from "./utteranceItems";
 
@@ -55,27 +58,16 @@ export default function ProductionMatrix({
       wav.id === wavId ? update(wav) : wav) });
   }
 
-  function setWait(wavId: string, waitAfter: boolean) {
-    onEdit({
-      ...project,
-      wavs: project.wavs.map((wav) =>
-        wav.id === wavId ? {
-          ...wav, waitAfter, waitSecondsOverride: waitAfter ? wav.waitSecondsOverride : null,
-        } : wav),
-      characters: waitAfter ? project.characters : project.characters.map((character) => ({
-        ...character,
-        waitOverrides: character.waitOverrides.filter((entry) => entry.wavId !== wavId),
-      })),
-    });
-  }
-
-  return <div className="matrix"><table>
+  const { ids, select } = useWavSelection(project, onSelectWav);
+  return <>
+    <WavBatchBar project={project} ids={ids} disabled={disabled} onEdit={onEdit} />
+    <div className="matrix"><table>
       <thead><tr><th>音声 · {project.wavs.length}</th><th>話者</th>
         {project.characters.map(c => <th key={c.id}>{c.name}</th>)}
         <th>待機</th><th>操作</th>
       </tr></thead>
       <tbody>
-      {project.wavs.map((wav, index) => <tr key={wav.id} aria-selected={project.selectedWavId === wav.id} data-production-wav-id={wav.id}
+      {project.wavs.map((wav, index) => <tr key={wav.id} aria-selected={ids.has(wav.id)} data-production-wav-id={wav.id}
         data-insert={marker === "before" + wav.id ? "before" : marker === "after" + wav.id ? "after" : undefined}
         onDragOver={event => target(event, wav.id, false)}
         onDragLeave={event => {
@@ -91,9 +83,9 @@ export default function ProductionMatrix({
               setMoving(wav.id);
             }} onDragEnd={finish}>⠿</span>
           <button type="button" className="secondary"
-            aria-pressed={project.selectedWavId === wav.id}
+            aria-pressed={ids.has(wav.id)} aria-current={project.selectedWavId === wav.id} title={wav.wavPath}
             disabled={disabled}
-            onClick={() => onSelectWav(wav.id)}>
+            onClick={event => select(wav.id, event)}>
             {index + 1} {wavFilename(wav.wavPath)}
           </button>
         </td>
@@ -124,7 +116,7 @@ export default function ProductionMatrix({
               aria-label={"初期プリセット: " + character.id + " / " + wav.id}
               value={animation.presetId}
               onFocus={() => {
-                if (project.selectedWavId !== wav.id) onSelectWav(wav.id);
+                select(wav.id);
                 onFocusCharacter(character.id);
               }}
               onChange={event => onPreset(wav.id, character.id, event.target.value)}>
@@ -136,7 +128,9 @@ export default function ProductionMatrix({
           <label>
             <input type="checkbox" checked={wav.waitAfter} disabled={disabled}
               aria-label={"待機あり: " + wav.id}
-              onChange={(event) => setWait(wav.id, event.target.checked)} />
+              onChange={(event) => onEdit(applyBatch(project, new Set([wav.id]), {
+                field: "wait", enabled: event.target.checked, seconds: null,
+              }))} />
             待機
           </label>
           {wav.waitAfter && <>
@@ -179,5 +173,5 @@ export default function ProductionMatrix({
             }}>削除</button>
         </td>
       </tr>)}
-      </tbody></table></div>;
+      </tbody></table></div></>;
 }

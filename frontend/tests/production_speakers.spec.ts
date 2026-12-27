@@ -162,6 +162,8 @@ test("WAV grips move rows in both directions without losing identity or animatio
   const rows = page.locator("[data-production-wav-id]");
   await expect(rows).toHaveCount(6);
   const before = await save(page);
+  // Keep both endpoints visible before the drag, including on short viewports.
+  await page.locator(".matrix").evaluate(el => el.scrollIntoView({block: "center"}));
   await rows.first().locator(".wav-grip").dragTo(rows.nth(2), { targetPosition: { x: 50, y: 48 } });
   await expect(rows.nth(2)).toContainText(names[0]);
   const after = await save(page);

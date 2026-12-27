@@ -14,14 +14,19 @@ export function useProductionLab(row?: SharedProjectWav) {
     const publish = (lab: Lab) => {
       if (!controller.signal.aborted) setResult({ path, identity, lab });
     };
-    fetch("/api/wav-lab", {
-      method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, source_identity: identity }),
-    }).then(async response => {
-      if (!response.ok) throw new Error();
-      publish(await response.json());
-    }).catch(() => publish({ status: "error" }));
+    void inspectLab(path, identity, controller.signal).then(publish);
     return () => controller.abort();
   }, [path, identity]);
   return result && result.path === path && result.identity === identity ? result.lab : undefined;
+}
+
+export async function inspectLab(path: string, identity: string, signal: AbortSignal): Promise<Lab> {
+  try {
+    const response = await fetch("/api/wav-lab", {
+      method: "POST", signal, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path, source_identity: identity }),
+    });
+    if (response.ok) return await response.json();
+  } catch { /* Network errors cannot establish LAB validity. */ }
+  return { status: "error" };
 }

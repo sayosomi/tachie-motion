@@ -267,6 +267,7 @@ export default function ProductionWorkspace({
 
     <section className="project-edit-section" aria-label="WAV登録">
       <h2>WAVを追加</h2>
+      <small>Finder が返した順に登録します。クリック順は保証されません。</small>
       <NativeFilePicker id="production-wav-path" kind="wav" multiple acceptDrop label="音声WAV"
         value={wavPath} disabled={busy}
         onPickStart={beginPicker} onPickFinish={finishPicker}
