@@ -64,7 +64,7 @@ function MissingTiming({ name, path, initialize }: {
     const { signal } = controller;
     void fetch("/api/psd", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path }), signal,
+      body: JSON.stringify({ path, include_preview: false }), signal,
     }).then(async response => {
       if (!response.ok) throw new Error();
       const { fingerprint, layers } = await response.json();

@@ -31,7 +31,7 @@ type Props = {
 async function inspect<T>(kind: "psd" | "wav", path: string): Promise<T> {
   const response = await fetch("/api/" + kind, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path }),
+    body: JSON.stringify(kind === "psd" ? { path, include_preview: false } : { path }),
   });
   const data = await response.json() as T & { detail?: string };
   if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);

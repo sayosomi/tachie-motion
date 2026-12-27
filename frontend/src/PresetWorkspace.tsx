@@ -23,7 +23,7 @@ import { validatePsdChoices } from "./psdChoice";
 
 type PsdData = {
   width: number; height: number; fingerprint: string; source_identity?: string;
-  layers: Layer[]; preview: string;
+  layers: Layer[]; preview?: string;
 };
 type PreviewRecord = { signature: string; image?: string; error?: string };
 
@@ -124,7 +124,7 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
     const recovery = saved;
     setPsdPath(recovery.path);
     setBusy(true);
-    api<PsdData>("psd", { path: recovery.path })
+    api<PsdData>("psd", { path: recovery.path, include_preview: false })
       .then((data) => {
         if (cancelled || !mounted.current) return;
         if (!matchesSource(recovery, data.fingerprint, data.layers)) {
@@ -224,7 +224,7 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
     setBusy(true);
     setError("");
     try {
-      const data = await api<PsdData>("psd", { path: requested });
+      const data = await api<PsdData>("psd", { path: requested, include_preview: !recoveringSameSource });
       if (!mounted.current) return false;
       if (!data.fingerprint) throw new Error("このWeb UIのAPIが古いため、プリセットを読み込めません");
       if (editVersion.current !== startingVersion) {
@@ -258,7 +258,7 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
       setPsdPath(requested);
       setCollection(next);
       setNameDrafts({});
-      setPreviews(first.base.every((state, i) => state.visible === data.layers[i].visible)
+      setPreviews(data.preview && first.base.every((state, i) => state.visible === data.layers[i].visible)
         ? { [first.id]: { signature: signature(first), image: data.preview } } : {});
       setDirty(false);
       savedRecovery.current = null;
@@ -370,7 +370,7 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
     if (!psd) return;
     const preset = createPreset(availablePresetName(collection, "新しいプリセット"), psd.layers);
     if (!updatePresets(appendPreset(collection, preset))) return;
-    if (preset.base.every((state, i) => state.visible === psd.layers[i].visible)) {
+    if (psd.preview && preset.base.every((state, i) => state.visible === psd.layers[i].visible)) {
       setPreviews((old) => ({
         ...old, [preset.id]: { signature: signature(preset), image: psd.preview },
       }));
