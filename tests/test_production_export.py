@@ -126,10 +126,15 @@ class ProductionTests(unittest.TestCase):
             for track, index in zip(tracks[2:], [1, 3, 4]):
                 self.assertEqual([i for i,c in enumerate(track["children"]) if c["OTIO_SCHEMA"] == "Clip.2"], [index])
             original = {p: p.stat().st_mtime_ns for p in Path(root).glob("*/*.mov")}
-            project["wavs"].reverse()
+            project["wavs"].sort(key=lambda row: row["wavPath"], reverse=True)
             reordered = export_production(project, root)
             self.assertEqual((reordered["rendered"], reordered["reused"]), (0, 10))
             self.assertEqual(reordered["otio"], result["otio"])
+            sorted_tracks = json.loads(Path(reordered["otio"]).read_text())["tracks"]["children"]
+            for old, new in zip(tracks[:2], sorted_tracks[:2]):
+                # Opening, WAV 2 + wait, WAV 1, WAV 0 + wait.
+                self.assertEqual([media(c) for c in new["children"]],
+                                 [media(old["children"][i]) for i in (0, 4, 5, 3, 1, 2)])
             self.assertEqual(original, {p: p.stat().st_mtime_ns for p in original})
             solo = export_production(project, root, "foam")
             self.assertEqual(solo["rendered"], 0)

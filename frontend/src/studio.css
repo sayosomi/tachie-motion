@@ -204,3 +204,9 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 .blink-list fieldset button { justify-self:end }
 .blink-actions { grid-column:1/-1; display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px }
 .blink-actions button:not(.secondary) { background:var(--iris); color:var(--base); font-weight:700 }
+.wav-batch { flex-wrap:wrap; min-width:0 }
+.wav-batch fieldset { border:0; padding:0; margin:0; min-width:0; flex-wrap:wrap }
+.wav-batch select { width:auto; max-width:100% }
+.wav-batch strong { color:var(--foam) }
+.matrix td:first-child button { user-select:none }
+.matrix td:first-child button[aria-current=true] { text-decoration:underline; text-underline-offset:4px }
