@@ -3,6 +3,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from .audio_import import AudioClip, choose_tracks, import_rows, track_summary, wav_path
+from .still_timing import wait_frames
 
 
 def _number(value):
@@ -50,11 +51,32 @@ def _check_container(item, length):
         raise ValueError("範囲を切り出したトラックには対応していません。")
 
 
-def _collect(stack, tracks, selected):
+def _other_track_duration(track):
+    """Use only edit metadata. Excluded media can be offline or unsupported."""
+    try:
+        if track.get("source_range") is not None:
+            return _seconds(track["source_range"]["duration"])
+        length = Fraction()
+        for item in track["children"]:
+            if item.get("OTIO_SCHEMA") == "Transition.1":
+                continue  # Transitions overlap the adjacent edits.
+            scope = item.get("source_range")
+            if scope is None:
+                scope = _reference(item)["available_range"]
+            length += _seconds(scope["duration"])
+        return length
+    except (KeyError, TypeError, AttributeError, ValueError):
+        # Unknown lengths on unselected tracks must not block import.
+        return Fraction()
+
+
+def _collect(stack, tracks, selected, fps):
     _check_edit(stack)
     clips = []
     end = Fraction()
+    included = set()
     for number, track in choose_tracks(tracks, selected):
+        included.add(id(track))
         if track["kind"] != "Audio" or track["OTIO_SCHEMA"] != "Track.1":
             raise ValueError("通常の音声トラックを指定してください。")
         _check_edit(track)
@@ -85,10 +107,15 @@ def _collect(stack, tracks, selected):
             cursor += duration
         _check_container(track, cursor)
         end = max(end, cursor)
-    # A full-length stack can outlast the chosen tracks. Its explicit tail
-    # remains silence, without needing to inspect an excluded track's clips.
-    if selected is not None and stack.get("source_range") is not None:
+    if stack.get("source_range") is not None:
         end = max(end, _seconds(stack["source_range"]["duration"]))
+    else:
+        # Without an explicit range the longest track sets the stack duration.
+        for track in stack["children"]:
+            if id(track) not in included:
+                length = _other_track_duration(track)
+                if length > end:
+                    end = max(end, Fraction(wait_frames(length, fps), fps))
     _check_container(stack, end)
     return clips, end
 
@@ -113,5 +140,5 @@ def read_audio_timeline(document, inspect_wav, default_fps=30, *, list_tracks=Fa
                 child.get("OTIO_SCHEMA") in ("Clip.1", "Clip.2", "Stack.1") for child in track["children"]))
             for number, track in enumerate(tracks, 1)
         ])
-    clips, end = _collect(stack, tracks, selected)
+    clips, end = _collect(stack, tracks, selected, fps)
     return import_rows(clips, end, fps, inspect_wav, include_track=selected is not None)

@@ -31,11 +31,12 @@ test("real OTIO API, cancel, missing WAV, trimmed playback, repeat, v5 restore",
   const dir = await mkdtemp(join(tmpdir(), "test-timeline-"));
   try {
     const path = join(dir, "あんこ 1.wav");
-    const data = Buffer.alloc(48000 * 2 + 44);
+    // The original is too large for waveform decoding, the selected range fits.
+    const data = Buffer.alloc(48000 * 2 * 360 + 44);
     data.write("RIFF"); data.writeUInt32LE(data.length - 8, 4); data.write("WAVEfmt ", 8);
     data.writeUInt32LE(16, 16); data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22);
     data.writeUInt32LE(48000, 24); data.writeUInt32LE(96000, 28); data.writeUInt16LE(2, 32);
-    data.writeUInt16LE(16, 34); data.write("data", 36); data.writeUInt32LE(96000, 40);
+    data.writeUInt16LE(16, 34); data.write("data", 36); data.writeUInt32LE(data.length - 44, 40);
     await writeFile(path, data);
     await setup(page);
     await start(page);
@@ -60,6 +61,14 @@ test("real OTIO API, cancel, missing WAV, trimmed playback, repeat, v5 restore",
     expect((await playback).headers()["content-length"]).toBe("60044");
     await expect(page.getByLabel("波形: あんこ 1.wav")).toBeVisible();
     await page.getByRole("button",{ name:"＋ 変更点" }).click();
+    const position = page.getByLabel("変更点位置: a:27000");
+    await position.selectText();
+    await position.pressSequentially("19200");
+    await position.press("Enter");
+    const edited = page.getByLabel("変更点位置: a:19200");
+    await edited.fill("11999");
+    await edited.blur();
+    await expect(edited).toHaveValue("19200");
     const result = await save(page);
     expect(result.fps).toBe(24);
     expect(result.openingWait).toEqual({enabled:true, secondsOverride:"0.125"});
@@ -67,7 +76,7 @@ test("real OTIO API, cancel, missing WAV, trimmed playback, repeat, v5 restore",
       sourceRange:{start:6,duration:15,rate:24}});
     expect(result.wavs[1].waitAfter).toBe(false);
     expect(result.wavs[1].id).not.toEqual(result.wavs[0].id);
-    expect(result.characters[0].animations[0].presetChanges[0].sample).toBe(27000);
+    expect(result.characters[0].animations[0].presetChanges[0].sample).toBe(19200);
     await page.unroute("**/api/wav");
     page.once("dialog", d => d.accept());
     await load(page, result);

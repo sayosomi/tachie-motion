@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TimelineLane } from "./timelineScale";
 
 const clamp = (n: number, max: number) => Math.min(Math.max(n, 0), max);
@@ -54,10 +54,10 @@ export function useTimelineViewport(
     if (Math.abs(element.scrollLeft - start * scale) > .5) element.scrollLeft = start * scale;
   }, [start, scale]);
 
-  // A manual pan must stay put until the user selects a row again.
+  // Follow a reassigned clip, but leave manual pans alone during other edits.
+  const lane = useMemo(() => lanes.findIndex(l => l.rows.some(r => r.wav.id === active)), [lanes, active]);
   useLayoutEffect(() => {
     if (!active || !width) return;
-    const lane = lanes.findIndex(l => l.rows.some(r => r.wav.id === active));
     const clip = lanes[lane]?.rows.find(r => r.wav.id === active);
     if (!clip) return;
     if (clip.stop <= start || clip.start >= start+span ||
@@ -72,7 +72,7 @@ export function useTimelineViewport(
         element.scrollTop += top - (element.clientHeight - track.offsetHeight) / 2;
       }
     }
-  }, [active, follow, !!width]);
+  }, [active, follow, lane, !!width]);
 
   function scrolled() {
     const el = detail.current!;

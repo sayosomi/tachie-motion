@@ -14,6 +14,32 @@ test("overlap marks cover only shared frames, including a nested and a third voi
     .toEqual(["01:00.0", "01:00.5", "01:01.0", "01:01.5"]);
 });
 
+test("changing the selected speaker follows the clip to its new lane", async ({ page }) => {
+  await setup(page);
+  await start(page);
+  await addCharacter(page, firstPsd, "a", "あんこ");
+  await addWav(page);
+  const project = await save(page);
+  project.openingWait = { enabled:false, secondsOverride:null };
+  project.wavs = Array.from({ length:9 }, (_, i) => ({
+    ...project.wavs[0], id:String(i), speakerId:i === 8 ? "a" : null, speakerManual:true,
+    timelineStart:0, sourceRange:{ start:0, duration:30, rate:30 },
+    waitAfter:false, waitSecondsOverride:null,
+  }));
+  const character = project.characters[0];
+  character.animations = project.wavs.map((w:any) => ({ ...character.animations[0], wavId:w.id }));
+  project.selectedWavId = "8";
+  page.once("dialog", d => d.accept());
+  await load(page, project);
+  const detail = page.getByLabel("タイムライン詳細");
+  const clip = detail.getByRole("button", { name:/^9 /, pressed:true });
+  await expect(clip).toBeInViewport();
+  await page.getByLabel("話者: 8", { exact:true }).selectOption("");
+  await expect(detail.locator(".timeline-lane").last().getByRole("button")).toHaveAttribute("aria-pressed", "true");
+  await detail.scrollIntoViewIfNeeded();
+  await expect(clip).toBeInViewport();
+});
+
 test("2,000 clips: zoom, pan, selection in both directions and offscreen batch edits", async ({ page }) => {
   await setup(page);
   await start(page);

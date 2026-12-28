@@ -100,6 +100,35 @@ class TrackTests(unittest.TestCase):
                 self.assertEqual(only["openingWait"]["secondsOverride"], "0.6")
                 self.assertEqual(len(only["wavs"]), 1)
 
+    def test_selection_preserves_implicit_stack_tail_without_opening_other_media(self):
+        doc = self.inputs[0]["json"]
+        tracks = doc["tracks"]["children"]
+        # A1 lasts 30 frames, A3 ends at frame 15. A1 may be offline.
+        tracks[1]["children"][1]["media_references"]["DEFAULT_MEDIA"]["target_url"] = "missing.wav"
+        with patch("tachie_motion.web.timeline_import.describe_wav", wraps=describe_wav) as inspect:
+            result = self.client.post(self.url+"?track=3", json=doc)
+            inspect.assert_called_once_with(str(self.path))
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["wavs"][0]["waitSecondsOverride"], "0.5")
+        self.assertEqual(result.json(), self.client.post(self.url+"?track=3", **self.inputs[1]).json())
+
+        # Use only edit durations, even for video with no linked media.
+        tracks[0]["children"] = [dict(OTIO_SCHEMA="Gap.1", source_range=_range(6, 30)),
+                                 dict(OTIO_SCHEMA="Clip.2", source_range=_range(39, 30))]
+        video = self.client.post(self.url+"?track=3", json=doc).json()
+        self.assertEqual(video["wavs"][0]["waitSecondsOverride"], "1")
+        doc["tracks"]["source_range"] = _range(30, 30)
+        self.assertEqual(self.client.post(self.url+"?track=3", json=doc).json(), result.json())
+
+    def test_excluded_audio_can_end_between_frames(self):
+        doc = self.inputs[0]["json"]
+        clip = doc["tracks"]["children"][2]["children"][1]
+        clip["source_range"] = None
+        clip["media_references"]["DEFAULT_MEDIA"]["available_range"] = _range(72001, 48000)
+        result = self.client.post(self.url+"?track=3", json=doc)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["wavs"][0]["waitSecondsOverride"], "1")
+
     def test_bad_selection_does_not_fall_back_to_all(self):
         for data in self.inputs:
             for selection in ["track=2", "track=4", "track=1&track=1", "track=1&track=5", "track=0"]:

@@ -132,10 +132,15 @@ export default function ProductionWavEditor({ active, speakers, project, disable
               <label>サンプル位置
                 <input aria-label={"変更点位置: " + character.id + ":" + point.sample}
                   type="number" min={first} max={end - 1} step={1}
-                  value={point.sample} disabled={disabled}
-                  onChange={(event) => {
-                    const sample = Number(event.target.value);
-                    if (sample < first || sample >= end) return;
+                  defaultValue={point.sample} disabled={disabled}
+                  onKeyDown={({ key, currentTarget }) => {
+                    if (key === "Escape") currentTarget.value = String(point.sample);
+                    if (key === "Enter" || key === "Escape") currentTarget.blur();
+                  }}
+                  onBlur={({ currentTarget }) => {
+                    const sample = currentTarget.valueAsNumber;
+                    currentTarget.value = String(point.sample);
+                    if (!Number.isInteger(sample) || sample < first || sample >= end || sample === point.sample) return;
                     onEdit(changeAnimation(project, character.id, current.id, (old) => ({
                       ...old, presetChanges: old.presetChanges.map((entry) =>
                         entry.sample === point.sample ? { ...entry, sample } : entry)
