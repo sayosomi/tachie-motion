@@ -2,7 +2,7 @@
 from fractions import Fraction
 from pathlib import Path
 
-from .audio_import import AudioClip, import_rows, wav_path
+from .audio_import import AudioClip, choose_tracks, import_rows, track_summary, wav_path
 
 
 def _number(value):
@@ -50,13 +50,11 @@ def _check_container(item, length):
         raise ValueError("範囲を切り出したトラックには対応していません。")
 
 
-def _collect(stack):
+def _collect(stack, tracks, selected):
     _check_edit(stack)
     clips = []
     end = Fraction()
-    for track in stack["children"]:
-        if track["kind"] == "Video":
-            continue
+    for number, track in choose_tracks(tracks, selected):
         if track["kind"] != "Audio" or track["OTIO_SCHEMA"] != "Track.1":
             raise ValueError("通常の音声トラックを指定してください。")
         _check_edit(track)
@@ -81,17 +79,21 @@ def _collect(stack):
             offset = _seconds(source["start_time"]) - origin
             if duration <= 0 or offset < 0:
                 raise ValueError(f"「{Path(path).name}」の使用範囲が不正です。")
-            clips.append(AudioClip(cursor, duration, path, offset))
+            clips.append(AudioClip(cursor, duration, path, offset, number))
             if len(clips) > 2000:
                 raise ValueError("WAVは2000件まで取り込めます。")
             cursor += duration
         _check_container(track, cursor)
         end = max(end, cursor)
+    # A full-length stack can outlast the chosen tracks. Its explicit tail
+    # remains silence, without needing to inspect an excluded track's clips.
+    if selected is not None and stack.get("source_range") is not None:
+        end = max(end, _seconds(stack["source_range"]["duration"]))
     _check_container(stack, end)
     return clips, end
 
 
-def read_audio_timeline(document, inspect_wav, default_fps=30):
+def read_audio_timeline(document, inspect_wav, default_fps=30, *, list_tracks=False, selected=None):
     if not isinstance(document, dict) or document.get("OTIO_SCHEMA") != "Timeline.1":
         raise ValueError("OTIOのタイムラインを選んでください。")
     start = document.get("global_start_time")
@@ -102,5 +104,14 @@ def read_audio_timeline(document, inspect_wav, default_fps=30):
     stack = document["tracks"]
     if stack["OTIO_SCHEMA"] != "Stack.1":
         raise ValueError("タイムラインのトラック構成が不正です。")
-    clips, end = _collect(stack)
-    return import_rows(clips, end, fps, inspect_wav)
+    tracks = [t for t in stack["children"] if t.get("kind") != "Video"]
+    if any(track.get("kind") != "Audio" for track in tracks):
+        raise ValueError("通常の音声トラックを指定してください。")
+    if list_tracks:
+        return dict(fps=fps, tracks=[
+            track_summary(number, track.get("name"), sum(
+                child.get("OTIO_SCHEMA") in ("Clip.1", "Clip.2", "Stack.1") for child in track["children"]))
+            for number, track in enumerate(tracks, 1)
+        ])
+    clips, end = _collect(stack, tracks, selected)
+    return import_rows(clips, end, fps, inspect_wav, include_track=selected is not None)

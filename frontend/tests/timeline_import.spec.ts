@@ -24,6 +24,7 @@ async function attach(page: Page, path: string) {
   await page.getByLabel("Resolveタイムライン").setInputFiles({
     name: "test.otio", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(timeline)),
   });
+  await page.getByRole("button", { name: "取り込み内容を確認" }).click();
 }
 
 test("real OTIO API, cancel, missing WAV, trimmed playback, repeat, v5 restore", async ({page}) => {
@@ -43,6 +44,7 @@ test("real OTIO API, cancel, missing WAV, trimmed playback, repeat, v5 restore",
     const original = await save(page);
     await attach(page, join(dir,"missing.wav"));
     await expect(page.getByRole("alert").filter({hasText:"missing.wav"})).toBeVisible();
+    await page.getByRole("dialog").getByText("キャンセル").click();
     await attach(page, path);
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("24 fps");

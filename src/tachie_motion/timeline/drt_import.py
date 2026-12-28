@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 
-from .audio_import import AudioClip, import_rows, wav_path
+from .audio_import import AudioClip, choose_tracks, import_rows, track_summary, wav_path
 
 
 def _xml(archive, info):
@@ -45,7 +45,7 @@ def _frame(seconds, fps):
     return round(value)
 
 
-def _read(data):
+def _read(data, selected, list_tracks):
     sequence, container = _sequence(data)
     rate, _ = struct.unpack("<dd", bytes.fromhex(sequence.findtext("FrameRate")))
     if rate not in (24, 30, 60):
@@ -55,8 +55,15 @@ def _read(data):
     start, length = struct.unpack("<dd", bytes.fromhex(sequence.findtext("MediaExtents")))
     origin = _frame(start, fps)
     end = _frame(length, fps)
+    tracks = container.findall("./AudioTrackVec/Element")
+    if list_tracks:
+        return dict(fps=fps, tracks=[
+            track_summary(number, entry.findtext("./Sm2TiTrack/UserDefinedName"),
+                          len(entry.findall("./Sm2TiTrack/Items/Element")))
+            for number, entry in enumerate(tracks, 1)
+        ])
     clips = []
-    for element in container.findall("./AudioTrackVec/Element"):
+    for number, element in choose_tracks(tracks, selected):
         if len(element) != 1 or element[0].tag != "Sm2TiTrack":
             raise ValueError("DRTの音声トラックに未対応の項目があります。")
         track = element[0]
@@ -76,14 +83,17 @@ def _read(data):
             if len(clips) >= 2000:
                 raise ValueError("WAVは2000件まで取り込めます。")
             clips.append(AudioClip(Fraction(position, fps), Fraction(count, fps),
-                                   path, Fraction(offset, fps)))
+                                   path, Fraction(offset, fps), number))
     return clips, Fraction(end, fps), fps
 
 
-def read_drt(data, inspect_wav):
+def read_drt(data, inspect_wav, *, list_tracks=False, selected=None):
     try:
-        clips, end, fps = _read(data)
+        result = _read(data, selected, list_tracks)
+        if list_tracks:
+            return result
+        clips, end, fps = result
     except (zipfile.BadZipFile, zlib.error, ET.ParseError, struct.error, TypeError,
             RuntimeError, EOFError, UnicodeError, OverflowError, OSError, LookupError) as exc:
         raise ValueError("DRTのタイムラインを解析できません。OTIOでもお試しください。") from exc
-    return import_rows(clips, end, fps, inspect_wav)
+    return import_rows(clips, end, fps, inspect_wav, include_track=selected is not None)

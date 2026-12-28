@@ -14,6 +14,22 @@ class AudioClip:
     duration: Fraction
     path: str
     offset: Fraction
+    track: int
+
+
+def track_summary(number, name, count):
+    label = name if isinstance(name, str) else ""
+    return dict(number=number, name=label.encode("utf-8", "replace").decode(), count=count)
+
+
+def choose_tracks(tracks, selected):
+    """Use one-based audio numbers, including empty tracks, never display names."""
+    if selected is None:
+        return enumerate(tracks, 1)
+    numbers = set(selected)
+    if not numbers or len(numbers) != len(selected) or not numbers <= set(range(1, len(tracks) + 1)):
+        raise ValueError("読み込む音声トラックを選び直してください。")
+    return ((i, tracks[i - 1]) for i in sorted(numbers))
 
 
 def wav_path(url):
@@ -47,7 +63,7 @@ def _wait(duration, fps):
     return f"{micros // 1_000_000}.{micros % 1_000_000:06d}".rstrip("0").rstrip(".")
 
 
-def import_rows(clips, end, fps, inspect_wav):
+def import_rows(clips, end, fps, inspect_wav, *, include_track=False):
     if not clips:
         raise ValueError("音声トラックにWAVがありません。")
     if len(clips) > 2000:
@@ -58,15 +74,20 @@ def import_rows(clips, end, fps, inspect_wav):
     rows = []
     for index, clip in enumerate(clips):
         following = clips[index + 1].start if index + 1 < len(clips) else end
+        if following < clip.start + clip.duration and index + 1 < len(clips):
+            other = clips[index + 1].track
+            raise ValueError(f"A{clip.track}とA{other}の音声が重なっています。トラックを選び直してください。")
         wait = _wait(following - clip.start - clip.duration, fps)
         name = Path(clip.path).name
         if clip.path not in inspected:
             try:
                 inspected[clip.path] = inspect_wav(clip.path)
             except (OSError, ValueError, RuntimeError) as exc:
-                raise ValueError(f"「{name}」を確認できません。元のPCM WAVの場所と形式を確認してください。") from exc
+                raise ValueError(f"A{clip.track} の「{name}」を確認できません。元のPCM WAVの場所と形式を確認してください。") from exc
         wav = inspected[clip.path]
         row = dict(wavPath=clip.path, wav=wav, waitAfter=wait is not None, waitSecondsOverride=wait)
+        if include_track:
+            row["track"] = clip.track
         pcm = Fraction(wav["samples"], wav["sample_rate"])
         if clip.offset or clip.duration != pcm:
             start, frames = clip.offset * fps, clip.duration * fps

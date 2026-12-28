@@ -278,9 +278,10 @@ export default function ProductionWorkspace({
         onSelected={(path) => addWavs([path], true)}
         onSelectedMany={paths => addWavs(paths, true)}
         onApply={() => { void addWavs([wavPath]); }} applyLabel="WAVを登録" />
-      <TimelineImport key={projectEpoch.current} project={project} busy={busy} begin={begin} finish={() => lock(false)}
-        apply={async next => {
-          await applySpeakers(next, next.wavs, `タイムラインからWAVを${next.wavs.length}件登録しました。`);
+      <TimelineImport key={projectEpoch.current} project={project} library={library} busy={busy} begin={begin} finish={() => lock(false)}
+        apply={next => {
+          setProject(next);
+          setStatus(`タイムラインからWAVを${next.wavs.length}件登録しました。`);
           projectEpoch.current++;
           timelineEpoch.current++;
           setBlinkResult(undefined);
