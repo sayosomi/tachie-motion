@@ -1,3 +1,4 @@
+import { isTimeline } from "./timelinePlacement";
 import { useEffect, useState } from "react";
 import { applyBatch, sortWavs, type BatchChange, type SortOrder } from "./productionBatch";
 import type { NextProjectFile } from "./multiProjectFile";
@@ -15,14 +16,14 @@ export default function WavBatchBar(props: Props) {
   const { project, ids, disabled, onEdit } = props;
   if (project.wavs.length < 2) return null;
   return <div className="input-row wav-batch">
-    <select aria-label="WAVの並べ替え" disabled={disabled} value=""
+    {!isTimeline(project) && <select aria-label="WAVの並べ替え" disabled={disabled} value=""
       onChange={e => onEdit({ ...project, wavs: sortWavs(project.wavs, project.characters,
         e.target.value as SortOrder) })}>
       <option value="" disabled>並べ替え</option>
       <option value="asc">ファイル名 ↑（自然順）</option>
       <option value="desc">ファイル名 ↓（自然順）</option>
       <option value="cast">キャラ登録順</option>
-    </select>
+    </select>}
     {ids.size < 2 ? <small>WAV名を Shift で範囲選択、⌘ / Ctrl で追加・解除</small> :
       <BatchEditor key={JSON.stringify([[...ids], project.characters.map(c => c.id)])} {...props} />}
   </div>;
@@ -90,7 +91,7 @@ function BatchEditor({ project, ids, disabled, onEdit }: Props) {
           <option value="speaker">話者</option>
           <option value="preset" disabled={!options.length}>初期プリセット</option>
           <option value="lip" disabled={!options.length}>口パク</option>
-          <option value="wait">セリフ後の待機</option>
+          {!isTimeline(project) && <option value="wait">セリフ後の待機</option>}
         </select>
         {field === "speaker" && <select aria-label="変更後の話者" value={value} onChange={e => setValue(e.target.value)}>
           <option value="">話者を選択</option><option value=":none">キャラなしに固定</option>

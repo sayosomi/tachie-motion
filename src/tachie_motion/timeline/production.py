@@ -2,6 +2,7 @@
 from fractions import Fraction
 from pathlib import Path
 
+from .placement import plan
 from .otio_json import _clip, _range, _time, _track
 
 
@@ -33,16 +34,83 @@ def speech_range(row, fps):
     return start, count, scale
 
 
-def production_timeline(title, fps, cast, rows, movies, waits, destination, stage, *, include_unassigned):
-    def public(path):
-        return destination / path.name if path.parent == stage else path
+def _audio_clip(track, row, source, target, fps):
+    samples, rate = row["wav"]["samples"], row["wav"]["sample_rate"]
+    start, count, scale = speech_range(row, fps)
+    clip = _reference(source, target, samples, rate)
+    track["children"].append(clip)
+    # Never extend an audio reference beyond the actual PCM. A shorter
+    # edit only sets the out point in OTIO, leaving the MOV intact.
+    clip["source_range"]["start_time"] = _time(start, scale)
+    used = Fraction(samples, rate) - Fraction(start, scale)
+    extra = Fraction(count, scale) - used
+    if extra > 0:
+        clip["source_range"]["duration"] = _time(used.numerator, used.denominator)
+        track["children"].append(_silence(extra.numerator, extra.denominator))
+    else:
+        clip["source_range"]["duration"] = _time(count, scale)
 
-    tracks = [_track(c["name"], "Video", None) for c in cast]
+
+def _placed_tracks(layout, tracks, fps, cast, rows, movies, waits, public):
+    for n, (character, track) in enumerate(zip(cast, tracks, strict=True)):
+        actor = character["id"]
+        children = track["children"]
+
+        def pause(cursor):
+            if cursor in layout.pauses:
+                key, frames = layout.pauses[cursor]
+                path = waits[key][1][n]
+                children.append(_reference(path, public(path), frames, fps))
+                return cursor + frames
+            return cursor
+
+        cursor = pause(0)
+        for left, right, index in layout.video[actor]:
+            if left != cursor:
+                raise ValueError("立ち絵の配置がタイムラインと一致しません。")
+            row = rows[index]
+            path = movies[actor, row["id"]]
+            samples, rate = row["wav"]["samples"], row["wav"]["sample_rate"]
+            clip = _reference(path, public(path), (samples * fps + rate - 1) // rate, fps)
+            # A listener returning after an interruption resumes at elapsed
+            # source time, including the original Resolve in-point.
+            offset = row["sourceRange"]["start"] + left - row["timelineStart"]
+            clip["source_range"] = dict(_range(right-left, fps), start_time=_time(offset, fps))
+            children.append(clip)
+            cursor = pause(right)
+        if cursor != layout.end:
+            raise ValueError("立ち絵の終了位置がタイムラインと一致しません。")
+
+    names = {c["id"]: c["name"] for c in cast}
+    anonymous = 0
+    for actor, indexes in layout.audio:
+        if actor is None:
+            anonymous += 1
+            name = "キャラなし" + (f" {anonymous}" if anonymous > 1 else "")
+        else:
+            name = names[actor]
+        track = _track(name, "Audio", None)
+        track["children"] = []
+        cursor = 0
+        for index in indexes:
+            row = rows[index]
+            start = row["timelineStart"]
+            if cursor < start:
+                track["children"].append(_silence(start-cursor, fps))
+            path = Path(row["wavPath"]) if actor is None else movies[actor, row["id"]]
+            _audio_clip(track, row, path, path if actor is None else public(path), fps)
+            cursor = start + row["sourceRange"]["duration"]
+        if cursor < layout.end:
+            track["children"].append(_silence(layout.end-cursor, fps))
+        tracks.append(track)
+
+
+def _sequential_tracks(tracks, fps, cast, rows, movies, waits, public, include_unassigned):
     speaking = {row["speakerId"] for row in rows}
     audio = {c["id"]: _track(c["name"], "Audio", None) for c in cast if c["id"] in speaking}
     if include_unassigned and None in speaking:
         audio[None] = _track("キャラなし", "Audio", None)
-    for track in [*tracks, *audio.values()]:
+    for track in audio.values():
         track["children"] = []
 
     def gap(key):
@@ -71,23 +139,29 @@ def production_timeline(title, fps, cast, rows, movies, waits, destination, stag
             if row["speakerId"] != speaker:
                 track["children"].append(_silence(count, scale))
                 continue
-            clip = _reference(source, target, samples, rate)
-            track["children"].append(clip)
-            # Never extend an audio reference beyond the actual PCM. A shorter
-            # edit only sets the out point in OTIO, leaving the MOV intact.
-            clip["source_range"]["start_time"] = _time(start, scale)
-            used = Fraction(samples, rate) - Fraction(start, scale)
-            extra = Fraction(count, scale) - used
-            if extra > 0:
-                clip["source_range"]["duration"] = _time(used.numerator, used.denominator)
-                track["children"].append(_silence(extra.numerator, extra.denominator))
-            else:
-                clip["source_range"]["duration"] = _time(count, scale)
+            _audio_clip(track, row, source, target, fps)
         gap(row["id"])
+    tracks.extend(audio.values())
+
+
+def production_timeline(title, fps, cast, rows, movies, waits, destination, stage, *,
+                        include_unassigned, layout=None):
+    def public(path):
+        return destination / path.name if path.parent == stage else path
+
+    tracks = [_track(c["name"], "Video", None) for c in cast]
+    for track in tracks:
+        track["children"] = []
+    if layout is None:
+        layout = plan(rows, fps, waits, cast, include_unassigned)
+    if layout is not None:
+        _placed_tracks(layout, tracks, fps, cast, rows, movies, waits, public)
+    else:
+        _sequential_tracks(tracks, fps, cast, rows, movies, waits, public, include_unassigned)
     return {
         "OTIO_SCHEMA": "Timeline.1", "name": title, "metadata": {},
         "global_start_time": _time(0, fps),
         "tracks": {"OTIO_SCHEMA": "Stack.1", "name": "tracks", "metadata": {},
                    "enabled": True, "effects": [], "markers": [], "source_range": None,
-                   "children": [*tracks, *audio.values()]},
+                   "children": tracks},
     }

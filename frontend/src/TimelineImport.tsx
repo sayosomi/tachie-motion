@@ -1,3 +1,4 @@
+import { timelineView } from "./timelinePlacement";
 import { useLayoutEffect, useRef, useState } from "react";
 import { chooseJson, timelinePicker } from "./browserJsonOpen";
 import { inspectTimeline, listTracks, type TimelinePreview, type TrackSelection } from "./inspectTimeline";
@@ -18,16 +19,18 @@ type Props = {
 
 function Preview({ preview }: { preview: TimelinePreview }) {
   const { project, numbers, failures } = preview;
+  const view = timelineView(project);
   const cast = new Map(project.characters.map(c => [c.id, c.name]));
   return <>
     <p>WAV {project.wavs.length}件　·　{project.fps} fps　·　冒頭の待機 {project.openingWait.secondsOverride ?? "0"}秒</p>
     <div className="timeline-rows">
       <table>
-        <thead><tr><th>順</th><th>WAV</th><th>トラック</th><th>話者</th><th>使用範囲（秒）</th><th>直後の待機（秒）</th></tr></thead>
+        <thead><tr><th>順</th><th>WAV</th><th>トラック</th><th>話者</th><th>開始 – 終了（秒）</th><th>使用範囲（秒）</th><th>直後の待機（秒）</th></tr></thead>
         <tbody>{project.wavs.map(({ id, wavPath, wav, sourceRange: range, waitSecondsOverride, speakerId }, i) =>
           <tr key={id}>
             <td>{i + 1}</td><td title={wavPath}>{wavFilename(wavPath)}</td>
             <td>A{numbers[i]}</td><td>{speakerId ? cast.get(speakerId) : "キャラなし"}</td>
+            <td>{view?.rows[i].label}{view?.rows[i].overlap && <small className="overlap-flag">同時発話</small>}</td>
             <td>{range ? (range.start / range.rate).toFixed(3) + " – " +
               ((range.start + range.duration) / range.rate).toFixed(3)
               : "0 – " + wav.duration_seconds.toFixed(3)}</td>
@@ -36,7 +39,7 @@ function Preview({ preview }: { preview: TimelinePreview }) {
       </table>
     </div>
     {!!failures.length && <p className="warning" role="alert">{failures.join("　")}</p>}
-    <p className="hint">出演キャラは維持します。音量・フェード・映像は取り込みません。</p>
+    <p className="hint">配置とFPSを固定して取り込みます。出演キャラは維持します。音量・フェード・映像は取り込みません。</p>
   </>;
 }
 

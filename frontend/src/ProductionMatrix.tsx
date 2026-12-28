@@ -1,3 +1,5 @@
+import { timelineView } from "./timelinePlacement";
+import TimelineOverview from "./TimelineOverview";
 import { useState, type DragEvent } from "react";
 import { reorderProjectWavs, resolveWaitSeconds, type NextProjectFile } from "./multiProjectFile";
 import { useWavSelection } from "./useWavSelection";
@@ -25,6 +27,7 @@ type Props = {
 export default function ProductionMatrix({
   project, speakers, disabled, characterId, onSelectWav, onEdit, onFocusCharacter, onPreset,
 }: Props) {
+  const view = timelineView(project);
   const [moving, setMoving] = useState<string>();
   const [marker, setMarker] = useState<string>();
   const dragType = "application/x-tachie-wav-id";
@@ -33,7 +36,7 @@ export default function ProductionMatrix({
     setMarker(undefined);
   }
   function target(event: DragEvent<HTMLTableRowElement>, id: string, drop: boolean) {
-    if (disabled || !moving || !event.dataTransfer.types.includes(dragType)) return;
+    if (view || disabled || !moving || !event.dataTransfer.types.includes(dragType)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
     const rect = event.currentTarget.getBoundingClientRect();
@@ -60,11 +63,12 @@ export default function ProductionMatrix({
 
   const { ids, select } = useWavSelection(project, onSelectWav);
   return <>
+    {view && <TimelineOverview project={project} view={view} disabled={disabled} select={select} />}
     <WavBatchBar project={project} ids={ids} disabled={disabled} onEdit={onEdit} />
     <div className="matrix"><table>
       <thead><tr><th>音声 · {project.wavs.length}</th><th>話者</th>
         {project.characters.map(c => <th key={c.id}>{c.name}</th>)}
-        <th>待機</th><th>操作</th>
+        <th>待機</th>{!view && <th>操作</th>}
       </tr></thead>
       <tbody>
       {project.wavs.map((wav, index) => <tr key={wav.id} aria-selected={ids.has(wav.id)} data-production-wav-id={wav.id}
@@ -75,19 +79,21 @@ export default function ProductionMatrix({
         }}
         onDrop={event => target(event, wav.id, true)}>
         <td>
-          <span className="wav-grip" title="ドラッグしてWAVを並べ替え"
+          {!view && <span className="wav-grip" title="ドラッグしてWAVを並べ替え"
             draggable={!disabled && project.wavs.length > 1}
             onDragStart={event => {
               event.dataTransfer.effectAllowed = "move";
               event.dataTransfer.setData(dragType, wav.id);
               setMoving(wav.id);
-            }} onDragEnd={finish}>⠿</span>
+            }} onDragEnd={finish}>⠿</span>}
           <button type="button" className="secondary"
             aria-pressed={ids.has(wav.id)} aria-current={project.selectedWavId === wav.id} title={wav.wavPath}
             disabled={disabled}
             onClick={event => select(wav.id, event)}>
             {index + 1} {wavFilename(wav.wavPath)}
           </button>
+          {view && <div className="timeline-time">{view.rows[index].label}秒
+            {view.rows[index].overlap && <small className="overlap-flag">同時発話</small>}</div>}
         </td>
         <td>
             <select aria-label={"話者: " + wav.id} value={wav.speakerId ?? ""}
@@ -124,54 +130,56 @@ export default function ProductionMatrix({
             </select>}
           </td>;
         })}
-        <td className="wait-cell">
-          <label>
-            <input type="checkbox" checked={wav.waitAfter} disabled={disabled}
-              aria-label={"待機あり: " + wav.id}
-              onChange={(event) => onEdit(applyBatch(project, new Set([wav.id]), {
-                field: "wait", enabled: event.target.checked, seconds: null,
-              }))} />
-            待機
-          </label>
-          {wav.waitAfter && <>
-            <span>{resolveWaitSeconds(project, wav.id)}秒</span>
-            <label title="個別秒数">
-              <input aria-label={"個別秒数: " + wav.id} inputMode="decimal"
-                disabled={disabled} key={wav.id + ":" + (wav.waitSecondsOverride ?? "default")}
-                defaultValue={wav.waitSecondsOverride ?? ""} placeholder="基本値を使用"
-                onBlur={({ currentTarget: input }) => {
-                  if (!updateWav(wav.id, old => ({ ...old, waitSecondsOverride: input.value || null }))) {
-                    input.value = wav.waitSecondsOverride ?? "";
-                  }
-                }} />
+        {view ? <td>{wav.waitAfter ? wav.waitSecondsOverride + "秒" : "—"}</td> : <>
+          <td className="wait-cell">
+            <label>
+              <input type="checkbox" checked={wav.waitAfter} disabled={disabled}
+                aria-label={"待機あり: " + wav.id}
+                onChange={(event) => onEdit(applyBatch(project, new Set([wav.id]), {
+                  field: "wait", enabled: event.target.checked, seconds: null,
+                }))} />
+              待機
             </label>
-            <button type="button" className="secondary" disabled={disabled ||
-              wav.waitSecondsOverride === null}
-              aria-label={"基本値に戻す: " + wav.id}
-              onClick={() => updateWav(wav.id, (old) =>
-                ({ ...old, waitSecondsOverride: null }))} title="基本値に戻す">↺</button>
-          </>}
-        </td>
-        <td>
-          <button type="button" className="secondary" disabled={disabled || index === 0}
-            aria-label={"WAVを上へ: " + wavFilename(wav.wavPath)}
-            onClick={() => onEdit(reorderProjectWavs(project, wav.id, project.wavs[index - 1].id, false))}>
-            ↑
-          </button>
-          <button type="button" className="secondary"
-            disabled={disabled || index === project.wavs.length - 1}
-            aria-label={"WAVを下へ: " + wavFilename(wav.wavPath)}
-            onClick={() => onEdit(reorderProjectWavs(project, wav.id, project.wavs[index + 1].id, true))}>
-            ↓
-          </button>
-          <button type="button" className="secondary" disabled={disabled}
-            aria-label={"WAV登録を削除: " + wavFilename(wav.wavPath)}
-            onClick={() => {
-              if (window.confirm("WAVの登録と各キャラの対応する設定を削除しますか？元WAVは削除しません。")) {
-                onEdit(removeProductionWav(project, wav.id));
-              }
-            }}>削除</button>
-        </td>
+            {wav.waitAfter && <>
+              <span>{resolveWaitSeconds(project, wav.id)}秒</span>
+              <label title="個別秒数">
+                <input aria-label={"個別秒数: " + wav.id} inputMode="decimal"
+                  disabled={disabled} key={wav.id + ":" + (wav.waitSecondsOverride ?? "default")}
+                  defaultValue={wav.waitSecondsOverride ?? ""} placeholder="基本値を使用"
+                  onBlur={({ currentTarget: input }) => {
+                    if (!updateWav(wav.id, old => ({ ...old, waitSecondsOverride: input.value || null }))) {
+                      input.value = wav.waitSecondsOverride ?? "";
+                    }
+                  }} />
+              </label>
+              <button type="button" className="secondary" disabled={disabled ||
+                wav.waitSecondsOverride === null}
+                aria-label={"基本値に戻す: " + wav.id}
+                onClick={() => updateWav(wav.id, (old) =>
+                  ({ ...old, waitSecondsOverride: null }))} title="基本値に戻す">↺</button>
+            </>}
+          </td>
+          <td>
+            <button type="button" className="secondary" disabled={disabled || index === 0}
+              aria-label={"WAVを上へ: " + wavFilename(wav.wavPath)}
+              onClick={() => onEdit(reorderProjectWavs(project, wav.id, project.wavs[index - 1].id, false))}>
+              ↑
+            </button>
+            <button type="button" className="secondary"
+              disabled={disabled || index === project.wavs.length - 1}
+              aria-label={"WAVを下へ: " + wavFilename(wav.wavPath)}
+              onClick={() => onEdit(reorderProjectWavs(project, wav.id, project.wavs[index + 1].id, true))}>
+              ↓
+            </button>
+            <button type="button" className="secondary" disabled={disabled}
+              aria-label={"WAV登録を削除: " + wavFilename(wav.wavPath)}
+              onClick={() => {
+                if (window.confirm("WAVの登録と各キャラの対応する設定を削除しますか？元WAVは削除しません。")) {
+                  onEdit(removeProductionWav(project, wav.id));
+                }
+              }}>削除</button>
+          </td>
+        </>}
       </tr>)}
       </tbody></table></div></>;
 }

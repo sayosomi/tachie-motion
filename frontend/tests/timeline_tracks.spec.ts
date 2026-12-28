@@ -14,15 +14,15 @@ path = Path(sys.argv[1]) / "あんこ.wav"
 with wave.open(str(path), "wb") as out:
     out.setparams((1, 2, 48000, 0, "NONE", ""))
     out.writeframes(bytes(96000))
-path.with_suffix(".drt").write_bytes(make_drt(path))
-path.with_suffix(".otio").write_text(json.dumps(make_otio(path)))
+path.with_suffix(".drt").write_bytes(make_drt(path, int(sys.argv[2])))
+path.with_suffix(".otio").write_text(json.dumps(make_otio(path, int(sys.argv[2]))))
 `;
 
 for (const ext of ["otio", "drt"]) {
   test(ext + " filters audio and maps speakers before sorting, with retry and v5 restore", async ({ page }) => {
     const dir = await mkdtemp(join(tmpdir(), "timeline-tracks-"));
     try {
-      execFileSync("python", ["-c", fixtures, dir], { cwd: "../tests" });
+      execFileSync("python", ["-c", fixtures, dir, "18"], { cwd: "../tests" });
       const state = await setup(page);
       await page.unroute("**/api/wav");
       await start(page);
@@ -80,6 +80,56 @@ for (const ext of ["otio", "drt"]) {
       await load(page, project);
       await expect(page.getByText("複数キャラ制作プロジェクトを読み込みました。")).toBeVisible();
       expect(await save(page)).toEqual(project);
+    } finally { await rm(dir, {recursive:true, force:true}); }
+  });
+}
+
+for (const ext of ["otio", "drt"]) {
+  test(ext + " keeps overlapping speech locked across edits and project restore", async ({page}) => {
+    const dir = await mkdtemp(join(tmpdir(), "timeline-overlap-"));
+    try {
+      execFileSync("python", ["-c", fixtures, dir, "5"], { cwd: "../tests" });
+      await setup(page);
+      await page.unroute("**/api/wav");
+      await start(page);
+      await addCharacter(page, firstPsd, "a", "あんこ");
+      await addCharacter(page, secondPsd, "b", "ぼぶ");
+      await page.getByLabel("Resolveタイムライン").setInputFiles(join(dir, "あんこ." + ext));
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("checkbox", {name:/BGM/}).uncheck();
+      await dialog.getByText("取り込み内容を確認").click();
+      await expect(dialog.getByRole("alert")).toContainText("同じ話者「あんこ」");
+      await dialog.getByLabel("A1の話者").selectOption("id:b");
+      await dialog.getByText("取り込み内容を確認").click();
+      await expect(dialog.getByText("同時発話")).toHaveCount(2);
+      await dialog.getByText("セリフに取り込む").click();
+      const view = page.getByLabel("話者別タイムライン");
+      await expect(view.getByRole("button")).toHaveCount(2);
+      await view.getByRole("button", {name:/0.167 – 0.567/}).click();
+      const rows = page.locator("[data-production-wav-id]");
+      await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByLabel("WAVの並べ替え")).toHaveCount(0);
+      await expect(page.getByLabel("待機あり:", {exact:false})).toHaveCount(0);
+      await rows.nth(1).getByLabel(/^話者:/).selectOption("a");
+      await expect(page.getByRole("alert").filter({hasText:"同じ話者"})).toBeVisible();
+      await expect(rows.nth(1).getByLabel(/^話者:/)).toHaveValue("b");
+      await rows.nth(1).getByLabel(/^初期プリセット: b/).selectOption("b-happy");
+      const project = await save(page);
+      expect(project.wavs.map((w: any) => [w.timelineStart, w.speakerId, w.sourceRange.duration]))
+        .toEqual([[3,"a",12],[5,"b",12]]);
+      expect(project.characters[1].animations[1].presetId).toBe("b-happy");
+      page.once("dialog", d => d.accept());
+      await load(page, project);
+      await expect(page.getByText("複数キャラ制作プロジェクトを読み込みました。")).toBeVisible();
+      expect(await save(page)).toEqual(project);
+      await page.getByRole("navigation").getByText("設定").click();
+      await expect(page.getByLabel("制作FPS")).toBeDisabled();
+      await expect(page.getByLabel("冒頭の個別秒数")).toBeDisabled();
+      await page.getByRole("navigation").getByText("セリフ").click();
+      page.once("dialog", d => d.accept());
+      await page.getByText("セリフをクリアして通常モードに戻る").click();
+      await expect(view).toHaveCount(0);
+      await expect(page.getByRole("heading", {name:"WAVを追加"})).toBeVisible();
     } finally { await rm(dir, {recursive:true, force:true}); }
   });
 }

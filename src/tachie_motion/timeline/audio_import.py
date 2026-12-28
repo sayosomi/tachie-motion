@@ -1,10 +1,11 @@
-"""Combine non-overlapping audio tracks into independent v5 WAV rows."""
+"""Combine Resolve audio tracks into independent v5 WAV rows."""
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 import re
 from urllib.parse import unquote, urlsplit
 
+from .placement import silences
 from .still_timing import wait_frames
 
 
@@ -52,10 +53,6 @@ def wav_path(url):
 
 
 def _wait(duration, fps):
-    if duration < 0:
-        raise ValueError("音声が重なっています。Resolveで重なりを解消してください。")
-    if not duration:
-        return None
     if duration > 3600:
         raise ValueError("1か所の待機は3600秒までです。")
     frames = wait_frames(duration, fps)
@@ -68,16 +65,24 @@ def import_rows(clips, end, fps, inspect_wav, *, include_track=False):
         raise ValueError("音声トラックにWAVがありません。")
     if len(clips) > 2000:
         raise ValueError("WAVは2000件まで取り込めます。")
-    clips = sorted(clips, key=lambda clip: clip.start)
-    opening = _wait(clips[0].start, fps)
+    clips = sorted(clips, key=lambda clip: (clip.start, clip.track))
+    intervals = [(c.start, c.start + c.duration) for c in clips]
+    track_ends = {}
+    for clip, (start, stop) in zip(clips, intervals, strict=True):
+        if start < track_ends.get(clip.track, 0):
+            raise ValueError(f"A{clip.track}内で音声が重なっています。別のトラックに分けてください。")
+        track_ends[clip.track] = stop
+    # Older callers without track selection only need absolute timing for overlaps.
+    timed = include_track or any(b[0] < a[1] for a, b in zip(intervals, intervals[1:]))
+    if timed and any((v * fps).denominator != 1 or v * fps >= 2**53
+                     for v in [end, *(n for pair in intervals for n in pair)]):
+        raise ValueError("タイムラインの音声をフレーム境界に合わせてください。")
+    pauses = {i: _wait(length, fps) for i, length in silences(intervals, end)}
+    opening = pauses.get(None)
     inspected = {}
     rows = []
     for index, clip in enumerate(clips):
-        following = clips[index + 1].start if index + 1 < len(clips) else end
-        if following < clip.start + clip.duration and index + 1 < len(clips):
-            other = clips[index + 1].track
-            raise ValueError(f"A{clip.track}とA{other}の音声が重なっています。トラックを選び直してください。")
-        wait = _wait(following - clip.start - clip.duration, fps)
+        wait = pauses.get(index)
         name = Path(clip.path).name
         if clip.path not in inspected:
             try:
@@ -89,7 +94,9 @@ def import_rows(clips, end, fps, inspect_wav, *, include_track=False):
         if include_track:
             row["track"] = clip.track
         pcm = Fraction(wav["samples"], wav["sample_rate"])
-        if clip.offset or clip.duration != pcm:
+        if timed:
+            row["timelineStart"] = int(clip.start * fps)
+        if timed or clip.offset or clip.duration != pcm:
             start, frames = clip.offset * fps, clip.duration * fps
             if start.denominator != 1 or frames.denominator != 1:
                 raise ValueError(f"「{name}」の使用範囲をフレーム境界に合わせてください。")

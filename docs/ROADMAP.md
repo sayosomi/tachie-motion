@@ -2,7 +2,7 @@
 
 ## Resolve の OTIO・DRT からセリフを取り込む（#84）
 
-[Draft PR #85](https://github.com/sayosomi/tachie-motion/pull/85) で音声トラックの選択・トラック別の話者指定、配置の確認、制作 v5 の保存・復元、使用範囲に合わせた試聴と再出力を実装。Resolve 21.2.2 由来の単一音声トラックの OTIO と DRT で同じ配置を確認。複数トラックは両形式の合成データで検証。実際の複数トラック素材、再出力した OTIO の Resolve 実機再生と他バージョンの DRT は未検証。対応範囲は [README](../README.md#resolve-で並べた-wav-を取り込む) を参照。
+[Draft PR #85](https://github.com/sayosomi/tachie-motion/pull/85) で音声トラックの選択・トラック別の話者指定、異なる話者の同時発話を保持するタイムラインモード、制作 v5 の保存・復元、使用範囲に合わせた試聴と再出力を実装。Resolve 21.2.2 由来の単一音声トラックの OTIO と DRT で同じ配置を確認。複数トラックは両形式の合成データをブラウザから取り込み、書き出した OTIO の配置を OpenTimelineIO で検証。同時試聴と DRT 出力は未実装。実際の複数トラック素材、再出力した OTIO の Resolve 実機再生と他バージョンの DRT は未検証。対応範囲は [README](../README.md#resolve-で並べた-wav-を取り込む) を参照。
 
 ## WAV のソート・複数選択・一括変更（#78）
 

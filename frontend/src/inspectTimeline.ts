@@ -11,7 +11,7 @@ export type TrackChoice = Track & {
 };
 export type TrackSelection = { file: File; fps: number; tracks: TrackChoice[] };
 type Timeline = Pick<NextProjectFile, "fps" | "openingWait"> & {
-  wavs: (Pick<SharedProjectWav, "wavPath" | "wav" | "waitAfter" | "waitSecondsOverride" | "sourceRange">
+  wavs: (Pick<SharedProjectWav, "wavPath" | "wav" | "waitAfter" | "waitSecondsOverride" | "sourceRange" | "timelineStart">
     & { track: number })[];
 };
 

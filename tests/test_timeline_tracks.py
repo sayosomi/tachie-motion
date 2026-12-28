@@ -16,9 +16,9 @@ from tachie_motion.web.app import app
 from tachie_motion.web.service import describe_wav
 
 
-def make_otio(path):
+def make_otio(path, first=18):
     tracks = [_track("video", "Video", None)]
-    for name, start, wav in [("声", 18, path), ("BGM", 0, path.with_suffix(".mp3")),
+    for name, start, wav in [("声", first, path), ("BGM", 0, path.with_suffix(".mp3")),
                               ("声", 3, path), ("", None, path)]:
         track = _track(name, "Audio", None)
         tracks.append(track)
@@ -32,13 +32,13 @@ def make_otio(path):
                 tracks=dict(OTIO_SCHEMA="Stack.1", children=tracks))
 
 
-def make_drt(path):
+def make_drt(path, first=18):
     pool = f"""<Sm2MpFolder><Sm2Sequence DbId="abc">
         <MediaExtents>{struct.pack('<dd', 3600, 1).hex()}</MediaExtents>
         <FrameRate>{struct.pack('<dd', 30, 0).hex()}</FrameRate>
         </Sm2Sequence></Sm2MpFolder>"""
     tracks = []
-    for name, start, wav in [("声", 18, path), ("BGM", 0, path.with_suffix(".mp3")),
+    for name, start, wav in [("声", first, path), ("BGM", 0, path.with_suffix(".mp3")),
                               ("声", 3, path), ("", None, path)]:
         item = "" if start is None else f"""<Element><Sm2TiAudioClip>
           <Start>{108000+start}</Start><Duration>12</Duration>
@@ -61,6 +61,7 @@ class TrackTests(unittest.TestCase):
         with wave.open(str(path), "wb") as stream:
             stream.setparams((1, 2, 48000, 0, "NONE", ""))
             stream.writeframes(bytes(96000))
+        self.path = path
         self.inputs = [dict(json=make_otio(path)),
                        dict(content=make_drt(path), headers={"Content-Type": "application/octet-stream"})]
         self.url = "/api/production/import-timeline"
@@ -71,8 +72,13 @@ class TrackTests(unittest.TestCase):
         doc["tracks"]["source_range"] = _range(30, 30)
         doc["tracks"]["children"][1]["children"][0]["source_range"] = _range(5, 30)
         overlap = self.client.post(self.url+"?track=1&track=3", json=doc)
-        self.assertEqual(overlap.status_code, 400)
-        self.assertIn("A3とA1", overlap.json()["detail"])
+        self.assertEqual(overlap.status_code, 200)
+        other = self.client.post(self.url+"?track=1&track=3", content=make_drt(self.path, 5),
+                                 headers={"Content-Type": "application/octet-stream"})
+        self.assertEqual(overlap.json(), other.json())
+        rows = other.json()["wavs"]
+        self.assertEqual([(r["track"], r["timelineStart"], r["waitSecondsOverride"]) for r in rows],
+                         [(3, 3, None), (1, 5, "0.433333")])
         single = self.client.post(self.url+"?track=3", json=doc).json()
         self.assertEqual(single["wavs"][0]["waitSecondsOverride"], "0.5")
 

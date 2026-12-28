@@ -67,9 +67,14 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(result["openingWait"], {"enabled": False, "secondsOverride": None})
         self.assertTrue(all(not row["waitAfter"] for row in result["wavs"]))
 
+    def test_overlap_without_explicit_selection(self):
+        result = self.read(track(self.a), track(gap(29), self.b))
+        self.assertEqual([r["timelineStart"] for r in result["wavs"]], [0, 29])
+        self.assertFalse(any(r["waitAfter"] for r in result["wavs"]))
+
     def test_reject_lossy_or_invalid_imports(self):
         for tracks in [
-            [track(self.a), track(gap(29), self.b)], [track(gap(5))],
+            [track(gap(5))],
             [track(dict(self.a, effects=[{"OTIO_SCHEMA": "LinearTimeWarp.1"}]))],
             [track(dict(self.a, source_range=_range(32, 30)))],
             [track(dict(self.a, source_range={**_range(30, 30), "start_time": _time(1, 30)}))],

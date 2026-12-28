@@ -1,3 +1,4 @@
+import { assertPlacement } from "./timelinePlacement";
 import { parseCharacterProfile, type CharacterProfile } from "./characterProfile";
 import { validateBatchNaming, type BatchNaming } from "./nameTemplate";
 import { assertPresetChangePoints, type PresetChangePoint } from "./presetChangePoints";
@@ -19,6 +20,8 @@ export type SharedProjectWav = {
   id: string;
   wavPath: string;
   wav: WavData;
+  /** Absolute frame on the imported timeline, relative to its origin. */
+  timelineStart?: number;
   /** Original WAV in/out, expressed in the imported timeline's frames. */
   sourceRange?: { start: number; duration: number; rate: Fps };
   speakerId: string | null;
@@ -160,6 +163,7 @@ function assertProject(value: unknown): asserts value is NextProjectFile {
   for (const raw of value.wavs) {
     fields(raw, ["id", "wavPath", "wav", "speakerId", "speakerManual",
       "waitAfter", "waitSecondsOverride",
+      ...(record(raw) && Object.hasOwn(raw, "timelineStart") ? ["timelineStart"] : []),
       ...(record(raw) && Object.hasOwn(raw, "sourceRange") ? ["sourceRange"] : [])]);
     if (!stableId(raw.id) || wavIds.has(raw.id) || !absolutePath(raw.wavPath) ||
         typeof raw.speakerManual !== "boolean" ||
@@ -261,6 +265,7 @@ function assertProject(value: unknown): asserts value is NextProjectFile {
       throw new Error("共通WAVの話者参照先が見つかりません");
     }
   }
+  assertPlacement(value as unknown as NextProjectFile);
   if (value.selectedWavId !== null &&
       (typeof value.selectedWavId !== "string" || !wavIds.has(value.selectedWavId))) {
     throw new Error("制作プロジェクトの選択WAV参照が不正です");

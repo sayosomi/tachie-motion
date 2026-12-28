@@ -6,6 +6,7 @@ import tempfile
 from .batch_publish import STAGE_PREFIX
 
 from tachie_motion.timeline.otio_json import write_otio
+from tachie_motion.timeline.placement import plan
 from tachie_motion.timeline.production import production_timeline, speech_range
 from tachie_motion.timeline.still_timing import wait_frames
 from .selective_recipe import digest_regular_file
@@ -162,6 +163,7 @@ def _render(project, history, title, character_id, fresh):
         if row["waitAfter"]:
             waits[row["id"]] = (_frames(row["waitSecondsOverride"] or default, fps), [])
     waits = {k: pair for k, pair in waits.items() if pair[0]}
+    layout = plan(rows, fps, waits, cast, character_id is None)
     if progress:
         progress.total = len(cast) * (len(rows) + len(waits))
     movies, labs = {}, {}
@@ -223,7 +225,7 @@ def _render(project, history, title, character_id, fresh):
     if progress:
         progress.registry.update(progress.token, "OTIOと素材を検証中", 94, reset_frames=True)
     doc = production_timeline(title, fps, cast, rows, movies, waits, destination, stage,
-                              include_unassigned=character_id is None)
+                              include_unassigned=character_id is None, layout=layout)
     history.attach(doc)
     target = history.publication.target
     write_otio(doc, stage / target.name)

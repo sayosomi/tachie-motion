@@ -1,3 +1,4 @@
+import { isTimeline } from "./timelinePlacement";
 import type { Dispatch, SetStateAction } from "react";
 import ProductionCharacterNameField from "./ProductionCharacterNameField";
 import { removeProductionCharacter } from "./multiProjectEditing";
@@ -11,6 +12,7 @@ type Props = {
 };
 
 export default function ProductionSettings({ project, busy, setProject, edit }: Props) {
+  const fixed = isTimeline(project);
   function setOpeningEnabled(enabled: boolean) {
     edit({
       ...project,
@@ -23,7 +25,7 @@ export default function ProductionSettings({ project, busy, setProject, edit }: 
 
   return <div className="production-settings">
     <section className="shared panel">
-      <h2>制作設定　<small>{project.naming.projectName}　·　{project.fps} fps　·　間隔 {project.waitSeconds} 秒</small></h2>
+      <h2>制作設定　<small>{project.naming.projectName}　·　{project.fps} fps　·　{fixed ? "タイムラインモード（配置固定）" : "間隔 " + project.waitSeconds + " 秒"}</small></h2>
 
       <div className="input-row">
         <label>プロジェクト名
@@ -34,7 +36,7 @@ export default function ProductionSettings({ project, busy, setProject, edit }: 
             }))} />
         </label>
         <label>FPS
-          <select aria-label="制作FPS" disabled={busy} value={project.fps}
+          <select aria-label="制作FPS" disabled={busy || fixed} value={project.fps}
             onChange={(event) => edit({ ...project,
               fps: Number(event.target.value) as NextProjectFile["fps"] })}>
             <option value={24}>24</option>
@@ -43,7 +45,7 @@ export default function ProductionSettings({ project, busy, setProject, edit }: 
           </select>
         </label>
         <label>基本セリフ間隔（秒）
-          <input aria-label="共通待機秒数" disabled={busy}
+          <input aria-label="共通待機秒数" disabled={busy || fixed}
             inputMode="decimal" value={project.waitSeconds}
             onChange={(event) => setProject((current) => ({
               ...current, waitSeconds: event.target.value,
@@ -67,13 +69,13 @@ export default function ProductionSettings({ project, busy, setProject, edit }: 
     <section className="opening panel">
       <h2>冒頭の待機　<small>{project.openingWait.enabled ? resolveWaitSeconds(project, null) + " 秒" : "なし"}</small></h2>
       <label><input type="checkbox" aria-label="冒頭のセリフ間隔あり"
-        checked={project.openingWait.enabled} disabled={busy}
+        checked={project.openingWait.enabled} disabled={busy || fixed}
         onChange={(event) => setOpeningEnabled(event.target.checked)} />冒頭に待機を入れる</label>
       {project.openingWait.enabled && <>
         <div className="input-row">
           <span>秒数：{resolveWaitSeconds(project, null)}秒</span>
           <label title="個別秒数">
-            <input aria-label="冒頭の個別秒数" inputMode="decimal" disabled={busy}
+            <input aria-label="冒頭の個別秒数" inputMode="decimal" disabled={busy || fixed}
               key={project.openingWait.secondsOverride ?? "opening-default"}
               defaultValue={project.openingWait.secondsOverride ?? ""}
               placeholder="基本値を使用" onBlur={({ currentTarget: input }) => {
@@ -82,7 +84,7 @@ export default function ProductionSettings({ project, busy, setProject, edit }: 
                 })) input.value = project.openingWait.secondsOverride ?? "";
               }} />
           </label>
-          <button type="button" className="secondary" disabled={busy ||
+          <button type="button" className="secondary" disabled={busy || fixed ||
             project.openingWait.secondsOverride === null}
             onClick={() => edit({ ...project, openingWait: {
               ...project.openingWait, secondsOverride: null } })}>
