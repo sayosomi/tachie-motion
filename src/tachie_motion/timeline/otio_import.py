@@ -1,0 +1,106 @@
+"""Read the linear, local WAV subset of OpenTimelineIO."""
+from fractions import Fraction
+from pathlib import Path
+
+from .audio_import import AudioClip, import_rows, wav_path
+
+
+def _number(value):
+    if type(value) not in (int, float) or not 0 <= value <= 2**53 - 1:
+        raise ValueError("OTIOの時刻が不正です。")
+    return Fraction(str(value))
+
+
+def _seconds(time):
+    rate = _number(time["rate"])
+    if not 1 <= rate <= 1_000_000 or rate.denominator != 1:
+        raise ValueError("OTIOの時間単位が不正です。")
+    return _number(time["value"]) / rate
+
+
+def _reference(item):
+    if item["OTIO_SCHEMA"] == "Clip.1":
+        ref = item["media_reference"]
+    else:
+        refs = item["media_references"]
+        key = item.get("active_media_reference_key", "DEFAULT_MEDIA")
+        if not isinstance(refs, dict) or key not in refs:
+            raise ValueError("OTIOの有効なメディア参照が見つかりません。")
+        ref = refs[key]
+    if ref["OTIO_SCHEMA"] != "ExternalReference.1":
+        raise ValueError("外部WAVを参照するクリップだけに対応しています。")
+    return ref
+
+
+def _check_edit(item):
+    effects = item.get("effects", [])
+    # Resolve emits clip volume even on normal-speed speech.
+    unsupported = any(
+        effect.get("OTIO_SCHEMA") != "Effect.1" or
+        effect.get("metadata", {}).get("Resolve_OTIO", {}).get("Effect Name") !=
+        "Fairlight Clip Volume and Fades" for effect in effects
+    )
+    if item.get("enabled", True) is not True or unsupported:
+        raise ValueError("無効な音声やエフェクト付きの音声には対応していません。")
+
+
+def _check_container(item, length):
+    scope = item.get("source_range")
+    if scope is not None and (_seconds(scope["start_time"]) or _seconds(scope["duration"]) != length):
+        raise ValueError("範囲を切り出したトラックには対応していません。")
+
+
+def _collect(stack):
+    _check_edit(stack)
+    clips = []
+    end = Fraction()
+    for track in stack["children"]:
+        if track["kind"] == "Video":
+            continue
+        if track["kind"] != "Audio" or track["OTIO_SCHEMA"] != "Track.1":
+            raise ValueError("通常の音声トラックを指定してください。")
+        _check_edit(track)
+        cursor = Fraction()
+        for item in track["children"]:
+            _check_edit(item)
+            if item["OTIO_SCHEMA"] == "Gap.1":
+                cursor += _seconds(item["source_range"]["duration"])
+                continue
+            if item["OTIO_SCHEMA"] not in ("Clip.1", "Clip.2"):
+                raise ValueError("音声のネストやトランジションには対応していません。")
+            ref = _reference(item)
+            path = wav_path(ref["target_url"])
+            available = ref.get("available_range")
+            source = item.get("source_range")
+            if source is None:
+                source = available
+            if source is None:
+                raise ValueError("音声クリップの長さがありません。")
+            duration = _seconds(source["duration"])
+            origin = _seconds(available["start_time"]) if available is not None else 0
+            offset = _seconds(source["start_time"]) - origin
+            if duration <= 0 or offset < 0:
+                raise ValueError(f"「{Path(path).name}」の使用範囲が不正です。")
+            clips.append(AudioClip(cursor, duration, path, offset))
+            if len(clips) > 2000:
+                raise ValueError("WAVは2000件まで取り込めます。")
+            cursor += duration
+        _check_container(track, cursor)
+        end = max(end, cursor)
+    _check_container(stack, end)
+    return clips, end
+
+
+def read_audio_timeline(document, inspect_wav, default_fps=30):
+    if not isinstance(document, dict) or document.get("OTIO_SCHEMA") != "Timeline.1":
+        raise ValueError("OTIOのタイムラインを選んでください。")
+    start = document.get("global_start_time")
+    fps = _number(start["rate"]) if start is not None else default_fps
+    if fps not in (24, 30, 60):
+        raise ValueError("対応するタイムラインは24・30・60 fpsです。")
+    fps = int(fps)
+    stack = document["tracks"]
+    if stack["OTIO_SCHEMA"] != "Stack.1":
+        raise ValueError("タイムラインのトラック構成が不正です。")
+    clips, end = _collect(stack)
+    return import_rows(clips, end, fps, inspect_wav)

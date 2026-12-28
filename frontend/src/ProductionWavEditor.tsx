@@ -35,6 +35,11 @@ export default function ProductionWavEditor({ active, speakers, project, disable
   const focused = project.characters.find(c => c.id === characterId)
     ?? project.characters.find(c => c.id === current?.speakerId) ?? project.characters[0];
 
+  const range = current?.sourceRange;
+  const first = range && current ? Math.max(1, Math.round(range.start * current.wav.sample_rate / range.rate)) : 1;
+  const end = range && current ? Math.min(current.wav.samples,
+    Math.round((range.start + range.duration) * current.wav.sample_rate / range.rate)) : current?.wav.samples ?? 0;
+
   const lab = useProductionLab(active && current?.speakerId ? current : undefined);
 
   function setWaitPreset(charId: string, wavId: string, presetId: string) {
@@ -103,17 +108,17 @@ export default function ProductionWavEditor({ active, speakers, project, disable
             </small>}
           </div>
           <div className="project-edit-section">
-            <span>プリセット変更点（PCMサンプル位置）</span>
+            <span>プリセット変更点（PCMサンプル位置）{range && ` 元WAVの ${first} ～ ${end - 1}`}</span>
             <button type="button" className="secondary"
-              disabled={disabled || current.wav.samples < 2 ||
-                animation.presetChanges.length >= current.wav.samples - 1 ||
+              disabled={disabled || first >= end ||
+                animation.presetChanges.length >= end - first ||
                 animation.presetChanges.length >= MAX_PRESET_CHANGE_POINTS}
               onClick={() => {
                 const used = new Set(animation.presetChanges.map((point) => point.sample));
-                let sample = Math.max(1, Math.floor(current.wav.samples / 2));
-                while (used.has(sample) && sample < current.wav.samples - 1) sample++;
+                let sample = range ? Math.floor((first + end) / 2) : Math.floor(end / 2);
+                while (used.has(sample) && sample < end - 1) sample++;
                 if (used.has(sample)) {
-                  sample = 1;
+                  sample = first;
                   while (used.has(sample)) sample++;
                 }
                 onEdit(changeAnimation(project, character.id, current.id, (old) => ({
@@ -126,10 +131,11 @@ export default function ProductionWavEditor({ active, speakers, project, disable
               key={point.sample} data-production-change-sample={point.sample}>
               <label>サンプル位置
                 <input aria-label={"変更点位置: " + character.id + ":" + point.sample}
-                  type="number" min={1} max={current.wav.samples - 1} step={1}
+                  type="number" min={first} max={end - 1} step={1}
                   value={point.sample} disabled={disabled}
                   onChange={(event) => {
                     const sample = Number(event.target.value);
+                    if (sample < first || sample >= end) return;
                     onEdit(changeAnimation(project, character.id, current.id, (old) => ({
                       ...old, presetChanges: old.presetChanges.map((entry) =>
                         entry.sample === point.sample ? { ...entry, sample } : entry)

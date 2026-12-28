@@ -19,6 +19,8 @@ export type SharedProjectWav = {
   id: string;
   wavPath: string;
   wav: WavData;
+  /** Original WAV in/out, expressed in the imported timeline's frames. */
+  sourceRange?: { start: number; duration: number; rate: Fps };
   speakerId: string | null;
   /** Preserve deliberate speaker selections across later automatic inference. */
   speakerManual: boolean;
@@ -157,7 +159,8 @@ function assertProject(value: unknown): asserts value is NextProjectFile {
   const wavIds = new Set<string>();
   for (const raw of value.wavs) {
     fields(raw, ["id", "wavPath", "wav", "speakerId", "speakerManual",
-      "waitAfter", "waitSecondsOverride"]);
+      "waitAfter", "waitSecondsOverride",
+      ...(record(raw) && Object.hasOwn(raw, "sourceRange") ? ["sourceRange"] : [])]);
     if (!stableId(raw.id) || wavIds.has(raw.id) || !absolutePath(raw.wavPath) ||
         typeof raw.speakerManual !== "boolean" ||
         typeof raw.waitAfter !== "boolean" ||
@@ -166,6 +169,22 @@ function assertProject(value: unknown): asserts value is NextProjectFile {
       throw new Error("共通WAVのID・参照・待機設定が不正です");
     }
     assertWavData(raw.wav);
+    if (Object.hasOwn(raw, "sourceRange")) {
+      fields(raw.sourceRange, ["start", "duration", "rate"]);
+      const { start, duration, rate } = raw.sourceRange;
+      if (typeof start !== "number" || !Number.isSafeInteger(start) || start < 0 ||
+          typeof duration !== "number" || !Number.isSafeInteger(duration) || duration <= 0 ||
+          (rate !== 24 && rate !== 30 && rate !== 60)) {
+        throw new Error("WAVの使用範囲が不正です");
+      }
+      const samples = BigInt(raw.wav.samples), hz = BigInt(raw.wav.sample_rate);
+      const end = BigInt(start) + BigInt(duration);
+      const frames = (samples * BigInt(value.fps) + hz - 1n) / hz;
+      if (BigInt(start) * hz >= samples * BigInt(rate) || end * hz >= samples * BigInt(rate) + hz ||
+          end * BigInt(value.fps) > frames * BigInt(rate)) {
+        throw new Error("WAVの使用範囲が素材の長さを超えています");
+      }
+    }
     if (raw.waitSecondsOverride !== null) assertWaitSeconds(raw.waitSecondsOverride);
     wavIds.add(raw.id);
   }

@@ -1,5 +1,13 @@
 # Architecture proposal
 
+## Resolve タイムラインの取り込み（#84）
+
+ブラウザで選んだファイルを `POST /api/production/import-timeline` に送る。OTIO は JSON、DRT はこの経路に限り application/octet-stream を許可し、共通の Host・Origin 検査を通す。DRT は ZIP の展開サイズと項目数を制限し、ファイルをディスクに展開せず、MediaPool の単一シーケンスと SeqContainer を照合する。添付例の MediaExtents は開始時刻・長さ（秒）として扱う。
+
+OTIO は音声 Track 内の Clip と Gap を有理数で累積する。global_start_time は FPS の取得に使い、省略時は画面の FPS を使う。DRT は絶対フレームから開始タイムコードを引く。両形式を共通の開始時刻・尺・元 WAV 内の開始位置に変換し、重複区間を拒否する。正の空白は D33 でフレームに丸め、制作 v5 の個別秒数に戻す。検査済みの全行を確認後にまとめて適用する。
+
+元 WAV の全 PCM 尺と使用範囲が異なる行に限り、v5 の WAV 行に任意の `sourceRange`（元 WAV 内の開始フレーム start、フレーム数 duration、取り込み時の rate）を保存する。この項目を含む JSON は対応前のアプリでは開けない。試聴は照合した WAV をメモリ内で範囲指定する。変更点・LAB・MOV は元 WAV 基準で維持し、再出力 OTIO で各映像と話者音声に同じイン点・尺を設定する。フレーム端が PCM 終端をわずかに超える場合は音声の残りを Gap にする。出力タイムコードの原点は従来どおり 0。
+
 ## 瞬き時間の反映（D43・#77）
 
 設定側で保存が成功した1回だけ、キャラID・PSDパス・指紋の一致する出演キャラのblinkTimingを置き換える。制作JSONの読込時に過去の保存イベントを再適用しない。

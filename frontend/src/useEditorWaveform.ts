@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { decodeWavPeaks, MAX_WAVEFORM_BYTES } from "./wavPeaks";
-import type { UtteranceItem } from "./utteranceItems";
+import type { SharedProjectWav } from "./multiProjectFile";
 import type { WavPlaybackControls } from "./WavPlayback";
 
 type Result = { key: string; peaks: number[] | null; unavailable: boolean; failure?: string };
 
 /** Decode the selected WAV without requiring playback. Never fetch all WAV rows. */
 export default function useEditorWaveform(
-  item: Pick<UtteranceItem, "id" | "wavPath" | "wav">, playback: WavPlaybackControls,
+  item: Pick<SharedProjectWav, "id" | "wavPath" | "wav" | "sourceRange">, playback: WavPlaybackControls,
 ): { peaks: number[] | null; unavailable: boolean; failure?: string } {
   const key = item.id + "\0" + item.wavPath + "\0" + item.wav.source_identity;
   const [result, setResult] = useState<Result | null>(null);
@@ -28,7 +28,8 @@ export default function useEditorWaveform(
           const response = await fetch("/api/wav-playback", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ path: item.wavPath, source_identity: item.wav.source_identity }),
+            body: JSON.stringify({ path: item.wavPath, source_identity: item.wav.source_identity,
+              source_range: item.sourceRange }),
             signal: controller.signal,
           });
           if (!response.ok) {

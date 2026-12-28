@@ -6,13 +6,15 @@ import re
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from tachie_motion.lipsync.pipeline import export_mouth_animation
+from tachie_motion.web.wav_preview import router as wav_preview_router
 from tachie_motion.web.origin import configured_tailscale_origin
+from tachie_motion.web.timeline_import import IMPORT_PATH, router as timeline_import_router
 from tachie_motion.web.browser_preview_assets import layer_preview_assets, preview_source_status
 from tachie_motion.web.preset_preview import preview_base_preset
 from tachie_motion.web.preset_utterance import export_preset_utterance
@@ -25,7 +27,7 @@ from tachie_motion.web.selective_plan import load_saved_movies, verified_reuse
 from tachie_motion.web.export_progress import ExportProgress, ExportCancelled
 from tachie_motion.web.batch_publish import require_batch_recovery_clear
 from tachie_motion.web.service import (
-    describe_psd, describe_wav, describe_wav_lab, load_psd, local_file, preview_mouth, read_registered_wav,
+    describe_psd, describe_wav, describe_wav_lab, load_psd, local_file, preview_mouth,
 )
 
 
@@ -170,6 +172,8 @@ class CombinedOtioRequest(DestinationRequest):
 
 
 app = FastAPI(title="tachie-motion local web", docs_url=None, redoc_url=None)
+app.include_router(timeline_import_router)
+app.include_router(wav_preview_router)
 TAILSCALE_ORIGIN = configured_tailscale_origin()
 allowed_hosts = ["127.0.0.1", "localhost"]
 if TAILSCALE_ORIGIN is not None:
@@ -200,7 +204,8 @@ async def restrict_origins(request: Request, call_next):
     if request.method not in ("GET", "HEAD", "POST"):
         return JSONResponse({"detail": "Method not allowed"}, status_code=405)
     if request.method == "POST":
-        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if mime != "application/json" and not (request.url.path == IMPORT_PATH and mime == "application/octet-stream"):
             return JSONResponse({"detail": "JSON required"}, status_code=415)
         origin = request.headers.get("origin")
         if origin is not None:
@@ -291,22 +296,6 @@ def wav_info(payload: FileRequest):
 def wav_lab_status(payload: RegisteredWavRequest):
     try:
         return describe_wav_lab(payload.path, payload.source_identity)
-    except (ValueError, OSError, RuntimeError, TypeError) as exc:
-        raise bad_request(exc) from exc
-
-
-@app.post("/api/wav-playback")
-def wav_playback(payload: RegisteredWavRequest):
-    """Serve only an explicitly requested bounded local WAV for browser listening.
-
-    JSON POST keeps arbitrary file paths out of URL history and uses the
-    existing same-origin request guard. Source media is never modified.
-    """
-    try:
-        return Response(
-            read_registered_wav(payload.path, payload.source_identity), media_type="audio/wav",
-            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
-        )
     except (ValueError, OSError, RuntimeError, TypeError) as exc:
         raise bad_request(exc) from exc
 

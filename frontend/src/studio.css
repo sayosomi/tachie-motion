@@ -210,3 +210,12 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 .wav-batch strong { color:var(--foam) }
 .matrix td:first-child button { user-select:none }
 .matrix td:first-child button[aria-current=true] { text-decoration:underline; text-underline-offset:4px }
+.timeline-import { width:min(780px,90vw); background:var(--surface); color:var(--text); border:1px solid var(--line); border-radius:14px; padding:22px }
+.timeline-import::backdrop { background:#090816bb }
+.timeline-import h2 { margin:0; color:var(--iris) }
+.timeline-import .input-row { justify-content:flex-end }
+.timeline-rows { overflow:auto; max-height:46vh }
+.timeline-rows table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
+.timeline-rows :is(th,td) { text-align:right; padding:8px; white-space:nowrap; border-bottom:1px solid var(--line) }
+.timeline-rows th { position:sticky; top:0; background:var(--overlay); color:var(--foam) }
+.timeline-rows :is(th,td):nth-child(2) { text-align:left; white-space:normal; overflow-wrap:anywhere; min-width:120px }

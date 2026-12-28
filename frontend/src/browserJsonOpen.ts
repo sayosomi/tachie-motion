@@ -1,5 +1,6 @@
 // Chrome/Edge use the same per-origin directory history for open and save
 // with matching picker IDs. File handles stay out of project data.
+export const timelinePicker = "tachie-resolve-timeline";
 export const projectPicker = "tachie-production-project";
 export const libraryPicker = "tachie-character-library";
 
@@ -18,7 +19,9 @@ export function chooseJson(id: string, fallback: HTMLInputElement | null) {
   }
   return browser.showOpenFilePicker({
     id, multiple: false,
-    types: [{ description: id === projectPicker ? "制作JSON" : "全キャラ設定JSON",
+    types: id === timelinePicker
+      ? [{ description: "Resolve タイムライン", accept: { "application/octet-stream": [".otio", ".drt"] } }]
+      : [{ description: id === projectPicker ? "制作JSON" : "全キャラ設定JSON",
       accept: { "application/json": [".json"] } }],
   }).then(([handle]) => handle.getFile()).catch((error: unknown) => {
     if (error instanceof DOMException && error.name === "AbortError") return null;

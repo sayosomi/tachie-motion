@@ -6,7 +6,7 @@ import tempfile
 from .batch_publish import STAGE_PREFIX
 
 from tachie_motion.timeline.otio_json import write_otio
-from tachie_motion.timeline.production import production_timeline
+from tachie_motion.timeline.production import production_timeline, speech_range
 from tachie_motion.timeline.still_timing import wait_frames
 from .selective_recipe import digest_regular_file
 from .production_publish import clean_stage
@@ -156,6 +156,7 @@ def _render(project, history, title, character_id, fresh):
     if opening["enabled"]:
         waits[None] = (_frames(opening["secondsOverride"] or default, fps), [])
     for row in rows:
+        speech_range(row, fps)
         if row["speakerId"] is not None and row["speakerId"] not in actors:
             raise ValueError("話者が出演キャラに含まれていません")
         if row["waitAfter"]:

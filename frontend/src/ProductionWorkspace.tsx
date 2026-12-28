@@ -7,6 +7,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import ProductionLibrary, { useProductionLibrary } from "./ProductionLibrary";
 import type { CatalogSnapshot } from "./characterDraftCatalog";
 import NativeFilePicker from "./NativeFilePicker";
+import TimelineImport from "./TimelineImport";
 import ProductionSettings from "./ProductionSettings";
 import ProductionProjectFiles from "./ProductionProjectFiles";
 import ProductionWavEditor from "./ProductionWavEditor";
@@ -46,6 +47,7 @@ export default function ProductionWorkspace({
   // Successful JSON import starts a new project generation. A Finder reply
   // initiated for an older generation cannot write into the new project.
   const projectEpoch = useRef(0);
+  const timelineEpoch = useRef(0);
   const pickerEpoch = useRef<number | null>(null);
   const [wavPath, setWavPath] = useState("");
   const [blinkResult, setBlinkResult] = useState<{ ok: boolean; text: string }>();
@@ -168,6 +170,7 @@ export default function ProductionWorkspace({
 
   async function applySpeakers(next: NextProjectFile, targets: NextProjectFile["wavs"], prefix: string) {
     const result = await inferSpeakers(next, library.snapshot, targets);
+    if (!fitsProjectFile(result.project)) throw new Error("制作JSONの容量上限を超えています。");
     setProject(result.project);
     setStatus(prefix + `話者を${result.count}件自動設定しました。`);
     if (result.failures.length) setError("一部のキャラを追加できませんでした。" + result.failures.join("　"));
@@ -241,7 +244,7 @@ export default function ProductionWorkspace({
   return <main className="app utterance-workspace production-workspace">
     <div className="production-title">
       <h1>{settings ? "設定" : "セリフ"} <small>{project.naming.projectName}</small></h1>
-    <ProductionProjectFiles active={active} projectForSave={projectForSave} disabled={busy}
+    <ProductionProjectFiles key={timelineEpoch.current} active={active} projectForSave={projectForSave} disabled={busy}
       onBusyChange={lock} onRestore={(next) => {
         projectEpoch.current++;
         setBlinkResult(undefined);
@@ -275,6 +278,14 @@ export default function ProductionWorkspace({
         onSelected={(path) => addWavs([path], true)}
         onSelectedMany={paths => addWavs(paths, true)}
         onApply={() => { void addWavs([wavPath]); }} applyLabel="WAVを登録" />
+      <TimelineImport key={projectEpoch.current} project={project} busy={busy} begin={begin} finish={() => lock(false)}
+        apply={async next => {
+          await applySpeakers(next, next.wavs, `タイムラインからWAVを${next.wavs.length}件登録しました。`);
+          projectEpoch.current++;
+          timelineEpoch.current++;
+          setBlinkResult(undefined);
+          setWavPath("");
+        }} />
       {!!pendingSpeakers.length && <button type="button" disabled={busy}
         title="手動指定した行は変更しません" onClick={() => void fillSpeakers()}>
         未割り当ての話者を判定（{pendingSpeakers.length}件）
