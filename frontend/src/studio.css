@@ -239,18 +239,9 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
   .track-selection-bar span { display:none }
   .timeline-track { grid-template-columns:minmax(0,1fr); gap:6px; padding-inline:2px }
 }
-.timeline-overview { padding:12px 16px; border-radius:12px; background:var(--surface); margin-bottom:10px }
-.timeline-overview .hint { margin:10px 0 0 }
-.timeline-scale,.timeline-lane { display:grid; grid-template-columns:min(145px,34%) minmax(0,1fr); align-items:center; column-gap:12px }
-.timeline-scale { color:var(--subtle); font-size:12px; grid-template-columns:min(145px,34%) 1fr auto; margin-bottom:6px }
-.timeline-scale strong { color:var(--iris) }
-.timeline-lanes { max-height:220px; overflow:auto }
-.timeline-lane { padding:2px 0 }
-.timeline-lane span { color:var(--foam); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.timeline-lane div { position:relative; height:25px; background:repeating-linear-gradient(90deg,var(--line) 0 1px,var(--overlay) 1px 10%) }
-.timeline-lane button { position:absolute; min-width:1px; padding:0; height:100%; border:0; box-shadow:inset 0 0 0 1px var(--surface); border-radius:4px; background:var(--foam); color:var(--base); font-size:12px; overflow:hidden; font-weight:700 }
-.timeline-lane:nth-child(even) button { background:var(--iris) }
-.timeline-lane button[aria-pressed=true],.timeline-lane button:hover:not(:disabled) { background:var(--gold); color:var(--base) }
 .timeline-time { font-size:12px; color:var(--text); font-variant-numeric:tabular-nums; padding-left:10px }
 .overlap-flag { margin-left:6px; color:var(--gold) }
 .timeline-import:has(.timeline-rows) { width:min(960px,90vw) }
+.matrix:has(.timeline-time) { overflow-anchor:none; min-width:0 }
+.matrix .timeline-spacer td { padding:0; border:0 }
+.matrix td:has(.timeline-time) { min-width:220px; padding-block:5px }

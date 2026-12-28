@@ -104,7 +104,7 @@ for (const ext of ["otio", "drt"]) {
       await expect(dialog.getByText("同時発話")).toHaveCount(2);
       await dialog.getByText("セリフに取り込む").click();
       const view = page.getByLabel("話者別タイムライン");
-      await expect(view.getByRole("button")).toHaveCount(2);
+      await expect(view.locator(".timeline-lane button")).toHaveCount(2);
       await view.getByRole("button", {name:/0.167 – 0.567/}).click();
       const rows = page.locator("[data-production-wav-id]");
       await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
