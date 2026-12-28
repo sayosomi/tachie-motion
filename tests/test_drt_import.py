@@ -79,6 +79,18 @@ class DrtTests(unittest.TestCase):
         with wave.open(BytesIO(response.content)) as sound:
             self.assertEqual(sound.readframes(48000), b"\x10\x00" * 24000)
 
+    def test_preview_rounds_both_source_boundaries_at_32_khz(self):
+        with wave.open(str(self.path), "wb") as stream:
+            stream.setparams((1, 2, 32000, 0, "NONE", ""))
+            stream.writeframes(bytes(2 * 32000))
+        row = read_drt(drt(self.path), describe_wav)["wavs"][0]
+        # Frames 2..4 map to samples 2667..5333, not 2667 + round(2 * 32000/24).
+        response = self.client.post("/api/wav-playback", json=dict(
+            path=str(self.path), source_identity=row["wav"]["source_identity"],
+            source_range=dict(start=2, duration=2, rate=24)))
+        with wave.open(BytesIO(response.content)) as sound:
+            self.assertEqual(sound.getnframes(), 2666)
+
     def test_trim_applies_to_video_and_speaker_once(self):
         row = read_drt(drt(self.path), describe_wav)["wavs"][0]
         row.update(id="x", speakerId="a")
