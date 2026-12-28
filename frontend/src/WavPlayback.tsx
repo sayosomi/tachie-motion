@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { UtteranceItem } from "./utteranceItems";
+import type { SharedProjectWav } from "./multiProjectFile";
 import { decodeWavPeaks } from "./wavPeaks";
 
-type Source = Pick<UtteranceItem, "id" | "wavPath" | "wav">;
+type Source = Pick<SharedProjectWav, "id" | "wavPath" | "wav" | "sourceRange">;
 export type WavPlaybackControls = {
   activeId: string | null;
   paused: boolean;
@@ -124,7 +124,8 @@ export default function useWavPlayback(items: Source[]): WavPlaybackControls {
       const response = await fetch("/api/wav-playback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: item.wavPath, source_identity: item.wav.source_identity }),
+        body: JSON.stringify({ path: item.wavPath, source_identity: item.wav.source_identity,
+          source_range: item.sourceRange }),
         signal: controller.signal,
       });
       if (!response.ok) {
