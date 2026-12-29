@@ -82,7 +82,7 @@ local function manageCompound()
                   and item:GetLeftOffset(true) == 0 and item:GetRightOffset(true) == 0,
                   "収納クリップのトリムを元に戻してください。")
         end
-        return video
+        return video, audio
     end
 
     local function marker(video)
@@ -150,10 +150,18 @@ local function manageCompound()
         active()
         local current = snapshot(timeline)
         check(before.start == current.start and before.layout == current.layout, "確認中に配置が変わりました。")
-        local title = "TM · " .. before.dir:match("([^/]+)$") .. " · " .. os.date("%Y%m%d-%H%M%S")
+        local title = "【tachie-motion】" .. before.dir:match("([^/]+)$")
         -- Resolve 21.2.2 can return nil even when the operation succeeded.
         timeline:CreateCompoundClip(current.items, {name=title, startTimecode="00:00:00:00"})
-        local video = wrapper()
+        local video, audio = wrapper()
+        -- Color only the two linked timeline items, preserving the source colors.
+        local color = "Teal"
+        video:SetClipColor(color)
+        audio:SetClipColor(color)
+        if video:GetClipColor() ~= color or audio:GetClipColor() ~= color then
+            video:DecomposeInPlace(true)
+            error("収納クリップに色を設定できません。MOVはそのままです。", 0)
+        end
         local ok = video:AddMarker(0, "Cyan", "tachie-motion", "04 復元", 1, marker(video))
         local child = snapshot(video:GetCompoundClip())
         if not ok or video:GetStart(true) ~= before.start or child.layout ~= before.layout then

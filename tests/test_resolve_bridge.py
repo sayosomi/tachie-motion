@@ -54,6 +54,13 @@ class ResolveBridgeTests(unittest.TestCase):
         self.assertFalse(path.exists())
         self.assertTrue(stale.exists())
 
+    def test_archive_menu_labels_and_colors_both_halves_of_the_compound(self):
+        script = (self.menu / "03 収納.lua").read_text()
+        self.assertIn('local title = "【tachie-motion】" .. before.dir:match("([^/]+)$")\n', script)
+        self.assertIn('local color = "Teal"', script)
+        for track in ("video", "audio"):
+            self.assertIn(f"{track}:SetClipColor(color)", script)
+
     def test_reject_extra_rows_and_directory_components(self):
         for data in [self.csv + "a.mov,/other,20", self.csv.replace("0001", "../0001"),
                      self.csv.replace("/Movie", "Movie")]:
