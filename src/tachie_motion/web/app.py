@@ -749,7 +749,27 @@ async def export(payload: ExportRequest):
         raise bad_request(exc) from exc
 
 
+class ResolveOpenRequest(BaseModel):
+    path: str
+    revision: str
+
+
+@app.post("/api/production/resolve")
+def resolve_open(payload: ResolveOpenRequest, request: Request):
+    from .resolve_link import read_link
+    if request.url.hostname != "127.0.0.1":
+        raise HTTPException(403, detail="Macのローカル画面で開いてください。")
+    try:
+        linked = read_link(payload.path)
+        if linked.revision == payload.revision:
+            return linked.project
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError):
+        pass
+    raise HTTPException(400, detail="連携OTIOを確認できません。Resolveから開き直してください。")
+
+
 class ProductionExportRequest(BaseModel):
+    link: str | None = None
     progress_id: str | None = None
     project: dict
     character_id: str | None = None
@@ -773,7 +793,7 @@ async def production_export(payload: ProductionExportRequest):
             outcome = "failed"
             try:
                 result = await asyncio.to_thread(export_production, payload.project, payload.output_dir,
-                                                 payload.character_id, payload.reuse, progress)
+                                                 payload.character_id, payload.reuse, progress, link=payload.link)
                 outcome = "success"
                 return result
             except ExportCancelled as exc:

@@ -41,6 +41,7 @@ function withSpeaker(project: NextProjectFile, wavId: string, speakerId: string 
 export default function ProductionWorkspace({
   onProjectBusyChange, active, settings, openSettings, blinkSave,
 }: { blinkSave?: BlinkSave; active: boolean; settings: boolean; openSettings: () => void; onProjectBusyChange: (busy: boolean) => void }) {
+  const [revision, setRevision] = useState<string>();
   const [project, setProject] = useState<NextProjectFile>(initialProductionProject);
   const library = useProductionLibrary(active, project.characters, settings);
   const [busy, setBusy] = useState(false);
@@ -247,7 +248,8 @@ export default function ProductionWorkspace({
     <div className="production-title">
       <h1>{settings ? "設定" : "セリフ"} <small>{project.naming.projectName}</small></h1>
     <ProductionProjectFiles key={timelineEpoch.current} active={active} projectForSave={projectForSave} disabled={busy}
-      onBusyChange={lock} onRestore={(next) => {
+      onBusyChange={lock} onRestore={(next, link) => {
+        setRevision(link);
         projectEpoch.current++;
         setBlinkResult(undefined);
         setProject(next);
@@ -257,7 +259,7 @@ export default function ProductionWorkspace({
       }} />
 
     </div>
-    <ProductionExport settings={settings} openSettings={openSettings} key={projectEpoch.current} project={project} disabled={busy}
+    <ProductionExport revision={revision} onRevision={setRevision} settings={settings} openSettings={openSettings} key={projectEpoch.current} project={project} disabled={busy}
       setFolder={outputDir => setProject(current => ({ ...current, outputDir }))}
       begin={begin} finish={() => lock(false)} />
     <div hidden={!settings}>
@@ -288,6 +290,7 @@ export default function ProductionWorkspace({
           setStatus(`タイムラインからWAVを${next.wavs.length}件登録しました。`);
           projectEpoch.current++;
           timelineEpoch.current++;
+          setRevision(undefined);
           setBlinkResult(undefined);
           setWavPath("");
         }} />
@@ -299,6 +302,7 @@ export default function ProductionWorkspace({
         })) {
           projectEpoch.current++;
           timelineEpoch.current++;
+          setRevision(undefined);
           setStatus("通常モードに戻りました。");
         }
       }}>セリフをクリアして通常モードに戻る</button>}

@@ -1,8 +1,12 @@
 """Render a complete v5 project into a stable, transactionally updated directory."""
+from contextlib import nullcontext
 from fractions import Fraction
+import json
 from pathlib import Path
 import re
 import tempfile
+
+from . import resolve_link
 from .batch_publish import STAGE_PREFIX
 
 from tachie_motion.timeline.otio_json import write_otio
@@ -137,7 +141,7 @@ def _validate_references(character, rows, opening, presets):
             raise ValueError("出演キャラにない表情が指定されています")
 
 
-def _render(project, history, title, character_id, fresh):
+def _render(project, history, title, character_id, fresh, linked, exact, trash):
     stage, destination, progress = history.stage, history.destination, history.progress
     fps = project["fps"]
     if type(fps) is not int or fps not in (24, 30, 60):
@@ -226,13 +230,22 @@ def _render(project, history, title, character_id, fresh):
         progress.registry.update(progress.token, "OTIOと素材を検証中", 94, reset_frames=True)
     doc = production_timeline(title, fps, cast, rows, movies, waits, destination, stage,
                               include_unassigned=character_id is None, layout=layout)
+    if linked:
+        doc["metadata"][resolve_link.SNAPSHOT] = json.dumps(project, ensure_ascii=False, allow_nan=False)
     history.attach(doc)
+    if history.link:
+        history.link.check_layout(doc, exact)
     target = history.publication.target
-    write_otio(doc, stage / target.name)
-    history.checked[stage / target.name] = digest_regular_file(stage / target.name)
+    if not trash:
+        write_otio(doc, stage / target.name)
+        history.checked[stage / target.name] = digest_regular_file(stage / target.name)
+        if linked and history.checked[stage / target.name].size > 128 * 1024 * 1024:
+            raise ValueError("連携OTIOが上限を超えます。")
     if original != _check_sources(rows, cast, labs):
         raise ValueError("書き出し中にPSDが差し替えられました")
     history.verify()
+    if trash:
+        return resolve_link.move_verified(history.link, history.checked, trash)
     if progress:
         progress.registry.finalizing(progress.token, "MOVとOTIOを保存中")
     warning = None
@@ -240,12 +253,14 @@ def _render(project, history, title, character_id, fresh):
         rename_noreplace(stage, destination)
     else:
         warning = history.publication.publish(stage, history.checked)
-    return {"otio": str(target), "movies": len(movies), "warning": warning,
+    return {**({"revision": resolve_link.revision(doc)} if linked else {}),
+            "otio": str(target), "movies": len(movies), "warning": warning,
             "waits": len(history.records) - len(movies), "reused": history.reused,
             "rendered": len(history.records) - history.reused}
 
 
-def export_production(project: dict, output_dir: str, character_id=None, reuse=True, progress=None) -> dict:
+def export_production(project: dict, output_dir: str, character_id=None, reuse=True, progress=None,
+                      *, link=None, exact=False, trash=None) -> dict:
     if project["version"] != 5 or project["format"] != "tachie-motion-project":
         raise ValueError("制作v5のプロジェクトが必要です")
     folder = Path(output_dir)
@@ -257,11 +272,24 @@ def export_production(project: dict, output_dir: str, character_id=None, reuse=T
     if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
         raise ValueError("制作名と同名のファイルまたはリンクがあります")
     fresh = not destination.exists()
-    stage = Path(tempfile.mkdtemp(dir=folder if fresh else destination, prefix=STAGE_PREFIX))
-    history = None
-    try:
-        history = ProductionHistory(stage, destination, title, reuse, character_id, progress)
-        return _render(project, history, title, character_id, fresh)
-    finally:
-        if stage.exists():
-            clean_stage(stage, history.checked if history else {})
+    linked = link is not None
+    if linked and (character_id is not None or not reuse):
+        raise ValueError("連携には全員分・変更分だけ生成を指定してください。")
+    if (exact or trash) and (not linked or fresh):
+        raise ValueError("既存の連携作品が必要です。")
+    with resolve_link.locked_folder(destination) if linked and not fresh else nullcontext():
+        prior = resolve_link.prepare_link(project, destination, fresh, link) if linked else None
+        stage = Path(tempfile.mkdtemp(dir=folder if fresh else destination, prefix=STAGE_PREFIX))
+        history = None
+        try:
+            history = ProductionHistory(stage, destination, title, reuse, character_id, progress,
+                                        link=prior, check_only=bool(trash))
+            if history.publication.linked != (prior is not None):
+                raise ValueError("連携専用の書き出し先です。Resolveから開いてください。")
+            if prior and (set(history.publication.before) != {prior.path} or
+                          resolve_link.read_link(prior.path).revision != prior.revision):
+                raise ValueError("連携履歴が変わりました。")
+            return _render(project, history, title, character_id, fresh, linked, exact, trash)
+        finally:
+            if stage.exists():
+                clean_stage(stage, history.checked if history else {})

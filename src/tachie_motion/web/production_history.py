@@ -14,7 +14,7 @@ _HISTORY = "tachie_production_v5"
 _REVISION = "prores-cast-blink-1"
 
 
-def _read(path):
+def read_signed_timeline(path):
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     with os.fdopen(os.open(path, flags), "rb") as stream:
         info = os.fstat(stream.fileno())
@@ -33,7 +33,7 @@ def _recipe_key(recipe):
 
 
 class ProductionHistory:
-    def __init__(self, stage, destination, title, reuse, actor, progress):
+    def __init__(self, stage, destination, title, reuse, actor, progress, *, link=None, check_only=False):
         self.poses = PoseCache()
         self.stage = stage
         self.destination = destination
@@ -42,7 +42,9 @@ class ProductionHistory:
         self.sources = {}
         self.checked = {}
         self.reused = 0
-        self.publication = ProductionPublication(destination, title, actor, _read)
+        self.publication = ProductionPublication(destination, title, actor, read_signed_timeline)
+        self.link = link
+        self.check_only = check_only
         self.progress = progress
         if reuse:
             self.candidates = self.publication.candidates
@@ -55,6 +57,8 @@ class ProductionHistory:
 
     def reserve(self, recipe):
         # Another wait may need this MOV after its former slot changes duration.
+        if self.link is not None:
+            return  # Dedicated exports bind every wait to its original slot.
         self.publication.protected.update(self.candidates.get(_recipe_key(recipe), {}))
 
     def materialize(self, name, recipe, render, slot):
@@ -63,6 +67,8 @@ class ProductionHistory:
         if key in self.records:
             return self.records[key][0]
         for previous in self.candidates.get(key, {}).values():
+            if self.link and previous["slot"] != slot:
+                continue
             path = Path(previous["path"])
             try:
                 if (path.name not in self.publication.original and path.parent == self.destination and not path.parent.is_symlink()
@@ -76,6 +82,8 @@ class ProductionHistory:
                         return path
             except (OSError, ValueError):
                 pass
+        if self.check_only:
+            raise ValueError("MOVが未生成か、素材・描画条件が変わりました。収納できません。")
         name = self.publication.allocate(name, slot)
         path = self.stage / name
         with self.poses.for_source(recipe["psd"]):
