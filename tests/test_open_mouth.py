@@ -116,14 +116,21 @@ class HalfOpenLayerTests(unittest.TestCase):
             self.assertEqual(image.getpixel((5, 0))[:3], (0, 128, 0))
 
     def test_adjacent_opaque_pieces_stay_opaque_at_an_odd_boundary(self):
-        psd = PSDImage.new(mode="RGB", size=(20, 10))
-        psd.create_pixel_layer(Image.new("RGBA", (20, 3), "red"))
-        psd.create_pixel_layer(Image.new("RGBA", (20, 7), "blue"), top=3)
-        png = self.folder / "parts.png"
-        write_fixed_crop_png(psd, png, padding=0, half_open=((0,), (1,)))
-        with Image.open(png) as image:
-            self.assertEqual(image.getbbox(), (0, 2, 20, 7))
-            self.assertEqual(image.crop((0, 2, 20, 7)).getchannel("A").getextrema(), (255, 255))
+        for hidden_rest in (False, True):
+            with self.subTest(hidden_rest=hidden_rest):
+                psd = PSDImage.new(mode="RGB", size=(20, 10))
+                psd.create_pixel_layer(Image.new("RGBA", (20, 3), "red"))
+                if hidden_rest:
+                    psd.create_pixel_layer(Image.new("RGBA", (20, 10), "green")).visible = False
+                psd.create_pixel_layer(Image.new("RGBA", (20, 7), "blue"), top=3)
+                original = tuple(walk_layers(psd))
+                png = self.folder / "parts.png"
+                write_fixed_crop_png(psd, png, padding=0, half_open=((0,), (len(psd) - 1,)))
+                with Image.open(png) as image:
+                    self.assertEqual(image.getbbox(), (0, 2, 20, 7))
+                    alpha = image.crop((0, 2, 20, 7)).getchannel("A")
+                    self.assertEqual(alpha.getextrema(), (255, 255))
+                self.assertEqual(tuple(walk_layers(psd)), original)
 
     def test_failed_composite_restores_source_tree(self):
         with patch("tachie_motion.psd.crop.composite_rgba", side_effect=RuntimeError("test")):

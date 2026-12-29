@@ -21,8 +21,10 @@ def _batches(psd, paths):
         clips = [clip for clip in layer.clip_layers if clip.is_visible()]
         independent = (not layer.clipping and layer.blend_mode == BlendMode.NORMAL
                        and all(clip in selected for clip in clips))
+        # A hidden alternative mouth between two parts adds no visible edge.
         if batch and (not independent or layer.parent is not batch[-1].parent
-                      or index != selected[batch[-1]] + 1):
+                      or any(layer.parent[i].is_visible()
+                             for i in range(selected[batch[-1]] + 1, index))):
             yield selected[batch[0]], batch
             batch = []
         if independent:
