@@ -4,8 +4,9 @@ import type { BlinkSave } from "./CharacterBlinkSettings";
 import ProductionWorkspace from "./ProductionWorkspace";
 export default function App() {
   const editor = useRef<CharacterEditorHandle>(null);
-  const [screen, setScreen] = useState<"presets" | "production" | "settings">("presets");
-  const [productionVisited, setProductionVisited] = useState(false);
+  const fromResolve = location.hash.startsWith("#resolve=");
+  const [screen, setScreen] = useState<"presets" | "production" | "settings">(fromResolve ? "production" : "presets");
+  const [productionVisited, setProductionVisited] = useState(fromResolve);
   const [blinkSave, setBlinkSave] = useState<BlinkSave>();
   const [projectBusy, setProjectBusy] = useState(false);
   const [restoringFirst, setRestoringFirst] = useState(false);

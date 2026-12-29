@@ -10,6 +10,9 @@ from .selective_recipe import digest_regular_file
 from .solo_output import _identity, published_media_identity
 
 
+SNAPSHOT = "tachie_resolve_project_v1"
+
+
 def timeline_stem(title, actor):
     if actor is None:
         return title
@@ -30,6 +33,7 @@ class ProductionPublication:
         self.replaceable = {}
         self.protected = set()
         self.candidates = {}
+        self.linked = False
         self.before = {}
         if not folder.exists():
             return
@@ -50,6 +54,8 @@ class ProductionPublication:
                     raise ValueError("既存のOTIOを照合できないため上書きしません。別の保存先を選んでください。")
                 unknown = True
                 continue
+            if SNAPSHOT in doc["metadata"]:
+                self.linked = True
             if path == self.target:
                 self.hashes[path.name] = digest_regular_file(path).sha256
                 self.original[path.name] = _identity(path)

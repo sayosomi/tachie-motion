@@ -13,6 +13,7 @@ import {
 import type { ProjectProblem } from "./projectRestore";
 
 type Staged = {
+  revision?: string;
   file: NextProjectFile;
   psdPaths: Record<string, string>;
   wavPaths: Record<string, string>;
@@ -25,7 +26,7 @@ type Props = {
   projectForSave: () => NextProjectFile | null;
   disabled: boolean;
   onBusyChange: (busy: boolean) => void;
-  onRestore: (next: NextProjectFile) => void;
+  onRestore: (next: NextProjectFile, revision?: string) => void;
 };
 
 async function inspect<T>(kind: "psd" | "wav", path: string): Promise<T> {
@@ -118,7 +119,7 @@ export default function ProductionProjectFiles({
       return;
     }
     setStage({ ...candidate, problems: [] });
-    if (!window.confirm("複数キャラ制作プロジェクトを読み込み、現在の制作画面の編集内容を置き換えますか？保存ファイルは変更しません。")) {
+    if (!candidate.revision && !window.confirm("複数キャラ制作プロジェクトを読み込み、現在の制作画面の編集内容を置き換えますか？保存ファイルは変更しません。")) {
       setStatus("読み込みをキャンセルしました。現在の編集内容は保持しています。");
       return;
     }
@@ -126,12 +127,29 @@ export default function ProductionProjectFiles({
     const validated = applyProductionInspection(
       candidate.file, result, candidate.psdPaths, candidate.wavPaths);
     savedFile.current = null;
-    onRestore(validated);
+    onRestore(validated, candidate.revision);
     setStage(null);
     setStatus("複数キャラ制作プロジェクトを読み込みました。");
   }
 
-  async function load(source: File | Promise<File | null>) {
+  useLayoutEffect(() => {
+    if (!location.hash.startsWith("#resolve=")) return;
+    const params = new URLSearchParams(location.hash.slice(1));
+    history.replaceState(null, "", location.pathname);
+    const revision = params.get("revision");
+    const path = params.get("resolve");
+    if (!path || !revision) { setError("Resolveから開き直してください。"); return; }
+    const file = fetch("/api/production/resolve", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path, revision }),
+    }).then(async response => {
+      if (!response.ok) throw new Error((await response.json()).detail);
+      return new File([await response.blob()], "resolve.json");
+    });
+    void load(file, revision);
+  }, []);
+
+  async function load(source: File | Promise<File | null>, revision?: string) {
     if (!begin()) return;
     setStatus("");
     try {
@@ -142,7 +160,7 @@ export default function ProductionProjectFiles({
       }
       const parsed = parseNextProjectFile(await file.text());
       const candidate: Staged = {
-        file: parsed,
+        file: parsed, revision,
         psdPaths: Object.fromEntries(parsed.characters.map((entry) =>
           [entry.id, entry.profile.source.path])),
         wavPaths: Object.fromEntries(parsed.wavs.map((entry) => [entry.id, entry.wavPath])),

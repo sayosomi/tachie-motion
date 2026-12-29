@@ -100,9 +100,15 @@ def main(argv=()) -> int:
             if ready(web_port):
                 print(f"MAC_READY: http://127.0.0.1:{web_port}/", flush=True)
                 print("Finder picker ready (127.0.0.1:8766 only); Ctrl+C to stop", flush=True)
+                inbox = None
+                if web_port == 8768:
+                    from tachie_motion.web.resolve_bridge import INBOX, ResolveInbox
+                    inbox = ResolveInbox(INBOX)
                 if args.open:
                     open_editor(web_port)
                 while all(p.poll() is None for p in (web, picker)):
+                    if inbox:
+                        inbox.poll()
                     time.sleep(0.25)
                 raise RuntimeError("One of the servers exited")
             time.sleep(0.2)
