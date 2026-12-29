@@ -21,6 +21,11 @@ class ResolveBridgeTests(unittest.TestCase):
         files = list(self.menu.glob("*.lua"))
         self.assertEqual(len(files), 4)
         self.assertTrue(all(str(self.inbox) in p.read_text() for p in files))
+        for label in ("03 収納", "04 復元"):
+            script = (self.menu / f"{label}.lua").read_text()
+            self.assertNotIn("-- INCLUDE", script)
+            self.assertIn("timeline:CreateCompoundClip", script)
+            self.assertIn("video:DecomposeInPlace", script)
         foreign = self.menu / "other.lua"
         foreign.write_text("keep")
         install(self.menu, self.inbox, remove=True)

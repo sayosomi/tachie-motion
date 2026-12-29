@@ -1,9 +1,5 @@
 """Run with the project venv, outside Resolve's embedded Python."""
-import csv
-import io
 import json
-import os
-import stat
 import time
 import unicodedata
 from pathlib import Path
@@ -13,13 +9,16 @@ from urllib.request import urlopen
 
 from .production_export import export_production
 from .resolve_link import read_link
+from .resolve_handoff import MetadataInbox, source_from_csv, sources_from_csv
 
 INBOX = Path.home() / "Library/Application Support/tachie-motion/resolve"
 BASE = "http://127.0.0.1:8768"
 
 
-def restore(path):
+def restore(path, expected=None):
     link = read_link(path)
+    if expected is not None and expected != link.revision:
+        raise ValueError("復元前に連携OTIOが変更されました。")
     return export_production(link.project, str(link.path.parent.parent),
                              link=link.revision, exact=True)
 
@@ -55,7 +54,7 @@ def normalized(path):
     return unicodedata.normalize("NFC", str(path))
 
 
-def run(action, selected):
+def selected_link(selected):
     folder = selected.parent
     path = folder / (folder.name + ".otio")
     # Resolve may return decomposed Japanese file names on macOS.
@@ -69,6 +68,21 @@ def run(action, selected):
         link = read_link(path)
     if normalized(selected) not in {normalized(p) for p in link.files}:
         raise ValueError("選択したMOVは連携用の生成履歴と一致しません。")
+    return link
+
+
+def confirm_archive(link, fold=False):
+    size = sum(p.lstat().st_size for p in link.files if p.exists())
+    intro = "映像と音声を複合クリップにまとめ、" if fold else ""
+    message = (f"{intro}{link.path.stem} 全体の生成MOV {len(link.files)}本（{size/1e6:.1f} MB）を"
+               f"ゴミ箱に移しますか？\n{link.path.parent}\n\n他の作品で使用中の同じ素材もオフラインになります。"
+               "元PSD・WAV・LABとOTIOは保管してください。")
+    return dialog(message, True)
+
+
+def run(action, selected):
+    link = selected_link(selected)
+    path = link.path
     if action == "edit":
         try:
             with urlopen(BASE + "/api/health", timeout=3) as response:
@@ -79,11 +93,7 @@ def run(action, selected):
         url = BASE + "/#" + urlencode({"resolve": str(path), "revision": link.revision})
         subprocess.run(["/usr/bin/open", "-a", "Google Chrome", url], check=True)
     elif action == "archive":
-        size = sum(p.lstat().st_size for p in link.files if p.exists())
-        message = (f"{path.stem} 全体の生成MOV {len(link.files)}本（{size/1e6:.1f} MB）を"
-                   f"ゴミ箱に移しますか？\n{path.parent}\n\n他の作品で使用中の同じ素材もオフラインになります。"
-                   "元PSD・WAV・LABとOTIOは保管してください。")
-        if dialog(message, True):
+        if confirm_archive(link):
             archive(path, link.revision, mac_trash)
             dialog("収納しました。復元を確認してからゴミ箱内の対象フォルダを削除してください。")
     elif action == "restore":
@@ -91,56 +101,57 @@ def run(action, selected):
         dialog(f"{path.stem} のMOVを{result['rendered']}本復元しました。Resolveで「02 更新・再リンク」を実行してください。")
 
 
-def _identity(st):
-    return st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size
+def verified_timeline(data, fps):
+    paths = sources_from_csv(data)
+    movie = next((p for p in paths if p.suffix == ".mov"), None)
+    if not movie:
+        raise ValueError("連携用のMOVがありません。")
+    link = selected_link(movie)
+    expected = {normalized(item["media_references"]["DEFAULT_MEDIA"]["target_url"])
+                for track in link.doc["tracks"]["children"] for item in track["children"]
+                if "media_references" in item}
+    if {normalized(p) for p in paths} != expected or fps != link.project["fps"]:
+        raise ValueError("素材一覧またはFPSが異なります。連携OTIOを読み込んだ専用タイムラインを開いてください。")
+    return link
 
 
-def source_from_csv(data):
-    encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
-    reader = csv.DictReader(io.StringIO(data.decode(encoding), newline=""))
-    row = next(reader, None)
-    if not row or next(reader, None) is not None:
-        raise ValueError("素材を1件選択してください。")
-    name = row.get("File Name", "")
-    directory = Path(row.get("Clip Directory", ""))
-    if not directory.is_absolute() or Path(name).name != name or not name.endswith(".mov"):
-        raise ValueError("ResolveのCSVにMOVの参照がありません。")
-    return directory / name
-
-
-class ResolveInbox:
-    """Consume only fresh local metadata while the Mac editor is running."""
+class ResolveInbox(MetadataInbox):
+    """Only the exact timeline approved before grouping may release MOVs."""
     def __init__(self, inbox):
-        self.inbox = inbox
-        self.started = time.time_ns()
-        self.pending = {}
+        super().__init__(inbox)
+        self.approved = {}
+
+    def _process(self, match, data):
+        action, fps, token = match.groups()
+        link = verified_timeline(data, int(fps))
+        if action == "fold":
+            if not confirm_archive(link, fold=True):
+                return False
+            self.approved[token] = (link.path, link.revision, time.monotonic() + 120)
+        elif action == "commit":
+            grant = self.approved.pop(token, None)
+            if not grant or grant[:2] != (link.path, link.revision) or grant[2] < time.monotonic():
+                raise ValueError("収納の確認が失効しました。もう一度実行してください。")
+            archive(link.path, link.revision, mac_trash)
+        else:
+            restore(link.path, link.revision)
+        return True
 
     def poll(self):
-        if (self.inbox.is_symlink() or not self.inbox.exists() or not self.inbox.is_dir() or
-                self.inbox.stat().st_mode & 0o077):
-            return
-        for action in ("edit", "archive", "restore"):
-            path = self.inbox / (action + ".csv")
+        self.approved = {k: v for k, v in self.approved.items() if v[2] >= time.monotonic()}
+        for stem, match, data in self.requests():
             try:
-                st = path.lstat()
-            except FileNotFoundError:
-                continue
-            if (not stat.S_ISREG(st.st_mode) or st.st_mtime_ns < self.started
-                    or not 0 < st.st_size <= 1024 * 1024 or st.st_nlink != 1):
-                continue
-            identity = _identity(st)
-            if self.pending.get(path) != identity:
-                self.pending[path] = identity
-                continue
-            try:
-                with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
-                    if _identity(os.fstat(f.fileno())) != identity:
-                        continue
-                    data = f.read(st.st_size)
-                if _identity(path.lstat()) != identity:
+                if not match:
+                    run(stem, source_from_csv(data))
                     continue
-                path.unlink()
-                self.pending.pop(path, None)
-                run(action, source_from_csv(data))
+                if any((self.inbox / f"{stem}-{s}").exists() for s in ("busy", "ok", "failed")):
+                    continue
+                self.signal(stem, "busy")
+                try:
+                    success = self._process(match, data)
+                except Exception:
+                    self.signal(stem, "failed")
+                    raise
+                self.signal(stem, "ok" if success else "failed")
             except Exception as error:
                 dialog(str(error))

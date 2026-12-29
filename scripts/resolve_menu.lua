@@ -8,7 +8,9 @@ if not timeline then print("タイムラインを開いてください。") retu
 local function visit(video, consume)
     for n = 1, video:GetTrackCount("video") do
         for _, item in ipairs(video:GetItemListInTrack("video", n) or {}) do
-            consume(item:GetMediaPoolItem())
+            local child = item:GetCompoundClip()
+            if video == timeline and child then visit(child, consume)
+            else consume(item:GetMediaPoolItem()) end
         end
     end
 end
@@ -20,6 +22,8 @@ local function folder(clip)
     local dir, name = path:match("^(/.*)/([^/]+%.mov)$")
     if name and (name:match("^%d+_%d+_") or name:match("^wait_%d+_%d+")) then return dir end
 end
+
+-- INCLUDE resolve_fold.lua
 
 local first, directory, ambiguous
 local function include(clip)

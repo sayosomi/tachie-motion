@@ -28,6 +28,7 @@ def install(folder, inbox, remove=False):
         else:
             destination = json.dumps(str(inbox), ensure_ascii=False)
             code = (ROOT / "scripts/resolve_menu.lua").read_text()
+            code = code.replace("-- INCLUDE resolve_fold.lua", (ROOT / "scripts/resolve_fold.lua").read_text())
             path.write_text(HEADER + code.replace("local inbox, action = ...",
                                                   f'local inbox, action = {destination}, "{action}"'))
     if remove and folder.exists() and not any(folder.iterdir()):
