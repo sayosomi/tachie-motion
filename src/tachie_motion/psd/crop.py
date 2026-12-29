@@ -11,8 +11,10 @@ from pathlib import Path
 from psd_tools import PSDImage
 
 from tachie_motion.psd.bounds import Box, FixedBounds, compute_fixed_bounds, leaf_bboxes
+from tachie_motion.psd.half_open import half_open_layers
 from tachie_motion.psd.pose_cache import active_pose
 from tachie_motion.psd.raster import composite_rgba
+from tachie_motion.psd.visibility import IndexPath
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +28,7 @@ def write_fixed_crop_png(
     output: Path,
     *,
     padding: int = 16,
+    half_open: tuple[IndexPath, ...] = (),
 ) -> CropReport:
     """Write a fixed-size PNG; reject crops that discard nontransparent pixels.
 
@@ -33,7 +36,7 @@ def write_fixed_crop_png(
     the union, so verify the alpha extent in the freshly rendered full canvas.
     This only checks the current visible state; other states must be sampled.
     """
-    pose = active_pose(psd, padding)
+    pose = active_pose(psd, padding, half_open)
     if pose:
         cache, key = pose
         entry = cache.get(key)
@@ -48,7 +51,9 @@ def write_fixed_crop_png(
         canvas_height=psd.height,
         padding=padding,
     )
-    full = composite_rgba(psd)
+    # Bounds and cache identity must use the unmodified source tree.
+    with half_open_layers(psd, half_open):
+        full = composite_rgba(psd)
     alpha_box = full.getchannel("A").getbbox()
 
     if alpha_box is not None:

@@ -67,6 +67,28 @@ class PresetTimelineSafetyLimitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "512 MiB"):
             self.render(2, width=width, height=height)
 
+    def test_budget_covers_future_blink_draws_before_archiving(self):
+        # 3 poses fit, 4 do not. On restore the next draw can include a blink
+        # that was outside the clip on the first export of the very same WAV.
+        config = dict(state(0), mode="open", blink_enabled=True, blink_timing=dict(
+            interval_frames=180, closed_frames=4, jitter_frames=15, phase_frames=90, seed=0))
+        schedule = SimpleNamespace(sample_count=90, sample_rate=30, frames=[
+            SimpleNamespace(mouth="open" if 5 <= i < 85 else "closed") for i in range(90)])
+        for draw in (30, 0):
+            with (
+                self.subTest(draw=draw),
+                TemporaryDirectory() as directory,
+                patch("tachie_motion.animation.blink.secrets.randbelow", return_value=draw),
+                patch("tachie_motion.web.preset_timeline_render._validated_base") as validate,
+            ):
+                with self.assertRaisesRegex(ValueError, "512 MiB"):
+                    render_timeline_states(
+                        SimpleNamespace(width=6000, height=6000), config, (),
+                        schedule=schedule, fps=30, mouth_groups=["0"], eye_groups=["1"],
+                        lab_indices=None, directory=Path(directory), check_cancel=lambda: None,
+                        validate_open_mouth=lambda *_: None)
+                validate.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

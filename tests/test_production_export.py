@@ -32,7 +32,8 @@ def fixture(folder):
         draw = ImageDraw.Draw(image)
         draw.ellipse((x-105, 75, x+105, 285), fill=color)
         draw.arc((x-38, 178, x+38, 225), 0, 180, fill="#191724", width=8)
-        psd.create_pixel_layer(image, name="顔")
+        # psd-tools 1.26 needs the setter to populate the Unicode name block.
+        psd.create_pixel_layer(image).name = "顔"
         group = psd.create_group(name="eyes")
         for shut in (False, True):
             layer = Image.new("RGBA", psd.size)

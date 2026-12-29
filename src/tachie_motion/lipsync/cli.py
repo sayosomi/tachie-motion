@@ -1,4 +1,4 @@
-"""CLI for a manually bound PSD two-mouth-state WAV-driven render."""
+"""CLI for a WAV-driven render with two manually bound PSD mouth layers."""
 
 import argparse
 from pathlib import Path

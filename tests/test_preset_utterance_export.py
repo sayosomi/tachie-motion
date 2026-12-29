@@ -349,19 +349,6 @@ class PresetExportApiTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
                          "FFmpeg required")
     def test_open_closed_frame_uses_base_even_with_legacy_opposite_override(self):
-        from unittest.mock import patch
-        from tachie_motion.psd.visibility import parse_index_path, resolve_layer
-        from tachie_motion.web.preset_utterance import write_fixed_crop_png
-
-        seen = []
-        closed = parse_index_path(self.closed)
-        opened = parse_index_path(self.opened)
-
-        def observe(psd, destination, **kwargs):
-            seen.append((resolve_layer(psd, closed).visible,
-                         resolve_layer(psd, opened).visible))
-            return write_fixed_crop_png(psd, destination, **kwargs)
-
         # Legacy closed is deliberately opposite the current fixed state.
         # It must stay in the payload for compatibility, not affect playback.
         legacy = {
@@ -370,11 +357,20 @@ class PresetExportApiTests(unittest.TestCase):
             "opened": [{"path": self.closed, "visible": False},
                        {"path": self.opened, "visible": True}],
         }
-        with patch("tachie_motion.web.preset_utterance.write_fixed_crop_png",
-                   side_effect=observe):
-            response = self.post(mode="open", mouth=legacy, basename="fixed_close")
+        response = self.post(mode="open", mouth=legacy, basename="fixed_close")
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(seen, [(True, False), (False, True)])
+        raw = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-i", str(self.root / "fixed_close.mov"),
+            "-pix_fmt", "rgba", "-f", "rawvideo", "-",
+        ])
+        # Fixed red mouth at y=14..17, blue half-open at y=17..22.
+        frames = Image.frombytes("RGBA", (64, 64 * 4), raw)
+        for i in (0, 3):
+            self.assertGreater(frames.getpixel((20, 15 + 64*i))[0], 200)
+            self.assertLess(frames.getpixel((20, 20 + 64*i))[3], 10)
+        for i in (1, 2):
+            self.assertLess(frames.getpixel((20, 15 + 64*i))[3], 10)
+            self.assertGreater(frames.getpixel((20, 20 + 64*i))[2], 200)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
                          "FFmpeg required")

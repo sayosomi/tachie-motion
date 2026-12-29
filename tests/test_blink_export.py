@@ -169,8 +169,15 @@ class BlinkExportApiTests(unittest.TestCase):
             mode="open", mouth=self.mouth, basename="blink_open",
         )
         self.assertEqual(open_result.status_code, 200, open_result.text)
-        self.assertEqual(len(self.decoded_video(
-            self.root / "blink_open.mov")), 4)
+        frames = [Image.frombytes("RGBA", (64, 64), data)
+                  for data in self.decoded_video(self.root / "blink_open.mov")]
+        self.assertEqual(len(frames), 4)
+        # Both voiced frames use the same half-open mouth, with opposite eyes.
+        for frame in frames[1:3]:
+            self.assertLess(frame.getpixel((20, 15))[3], 10)
+            self.assertGreater(frame.getpixel((20, 20))[2], 200)
+        self.assertGreater(frames[1].getpixel((9, 38))[2], 175)
+        self.assertGreater(frames[2].getpixel((9, 38))[0], 190)
 
         lab = self.wav.with_suffix(".lab")
         lab.write_text(

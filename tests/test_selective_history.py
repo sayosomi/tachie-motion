@@ -31,6 +31,11 @@ class CaptureHistoryTests(unittest.TestCase):
             self.assertEqual(first, render_recipe(
                 {**payload, "basename": "001_speech", "output_dir": str(folder),
                  "batch_index": 9, "batch_id": "random"}, base))
+            later_open = {**payload, "timeline_changes": [{"mode": "open"}]}
+            previous = render_recipe(later_open, base)
+            with patch("tachie_motion.web.selective_history.OPEN_REVISION", "next"):
+                self.assertEqual(render_recipe(payload, base), first)
+                self.assertNotEqual(render_recipe(later_open, base), previous)
             wav.write_bytes(b"source changed")
             self.assertNotEqual(base, capture_recipe_sources(payload))
             self.assertNotEqual(first, render_recipe(
