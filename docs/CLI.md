@@ -13,7 +13,7 @@
 | 同期OTIO | **既存のMOV 1本＋一致するWAV 1本**から、映像1トラック・音声1トラックの個別OTIOを生成（`tachie-otio-poc`）。新規MOV生成とOTIOを連続実行する検証用Python APIもある |
 | ProRes保持フレーム高速化 | `--reuse-packets`で明示的に有効化。対応条件では各状態を1回だけ圧縮し、パケットを再利用。通常は従来方式を使用し、最終MOVには同じ全フレーム品質検証を適用 |
 | WAV音量解析・口状態JSON（Phase 1 Slice 1） | PCM WAVから24/30/60fpsでフレーム別RMSと開閉状態を決定論的に出力（`tachie-wav-mouth`）。単独ではPSD/MOV/OTIOを作成しない |
-| 手動口レイヤー指定からMOV＋OTIO（Phase 1 Slice 2） | `tachie-mouth-render`で1 PSD・1 WAV・2つの口レイヤーインデックスを指定し、音量に連動した透過ProRes 4444 MOVと個別OTIOを生成。全フレーム復号検証あり。2026-10-30 Mac mini M1の実PSD/WAV＋Resolveで口開閉・透過・同期PASS |
+| 手動口レイヤー指定からMOV＋OTIO（Phase 1 Slice 2） | `tachie-mouth-render`で1 PSD・1 WAV・2つの口レイヤーインデックスを指定し、音量に連動した透過ProRes 4444 MOVと個別OTIOを生成。全フレーム復号検証あり。2026-10-30 の実PSD/WAV＋Resolveでの確認は中間の口の追加前。 |
 
 ## PSDを調べ、手動で状態PNGを生成する
 
@@ -50,6 +50,8 @@ tachie-wav-mouth \
 ## 手動口レイヤー指定で透過MOVと同期OTIOを生成する（Phase 1 Slice 2）
 
 `tachie-psd-inspect`で口閉・口開のレイヤーインデックスパスを確認してから指定してください。次の`4/0`と`4/1`は例であり、実際のPSDに合わせて変更します。
+
+`tachie-wav-mouth` の解析 JSON は従来どおり開閉の 2 状態です。`tachie-mouth-render` は開く区間の両端で、開き口を縦に縮めた中間の口を自動生成します。追加の引数は不要です。
 
 ```sh
 cd "$HOME/Code/tachie-motion"

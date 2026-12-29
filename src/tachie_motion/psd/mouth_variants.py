@@ -1,7 +1,7 @@
-"""Manually bound two-state mouth PNGs from an immutable PSD source.
+"""Manually bound mouth PNGs from an immutable PSD source.
 
 Each state begins with the original PSD visibility; only the two explicitly
-bound mouth layers change. Both share one fixed original-coordinate crop.
+bound mouth layers change. All poses use the same fixed original-coordinate crop.
 """
 
 from pathlib import Path
@@ -16,9 +16,9 @@ from tachie_motion.psd.visibility import (
 
 def render_mouth_variants(
     source: Path, *, closed_path: str, open_path: str,
-    directory: Path, padding: int = 16,
-) -> tuple[Path, Path]:
-    """Render closed and open mouth; reject ambiguous or hidden bindings."""
+    directory: Path, padding: int = 16, include_half_open: bool = False,
+) -> tuple[Path, ...]:
+    """Return closed, optional half-open, and open PNGs in display index order."""
     if not source.is_file() or source.suffix.lower() != ".psd":
         raise ValueError("Expected an existing PSD source")
     closed = parse_index_path(closed_path)
@@ -43,4 +43,8 @@ def render_mouth_variants(
     second = write_fixed_crop_png(psd, open_png, padding=padding)
     if first.bounds.box != second.bounds.box:
         raise RuntimeError("Mouth states have inconsistent fixed crop bounds")
+    if include_half_open:
+        intermediate = directory / "mouth-half.png"
+        write_fixed_crop_png(psd, intermediate, padding=padding, half_open=(opened,))
+        return closed_png, intermediate, open_png
     return closed_png, open_png

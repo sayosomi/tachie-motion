@@ -10,14 +10,15 @@ from pathlib import Path
 from collections.abc import Callable
 
 from tachie_motion.animation.blink import schedule_random_blink_frames
+from tachie_motion.lipsync.open_mouth import CLOSED, HALF_OPEN, OPEN, open_mouth_indices
 from tachie_motion.psd.crop import write_fixed_crop_png
 from tachie_motion.psd.tree import walk_layers
 from tachie_motion.psd.visibility import parse_index_path, resolve_layer
 from tachie_motion.presets import LayerState, LayerStateSet
 from tachie_motion.web.aiueo_renderer import (
-    AIUEO_KEYS, validate_aiueo_mouth, render_aiueo_states, validate_psdtool_state,
+    AIUEO_KEYS, validate_aiueo_mouth, validate_psdtool_state,
 )
-from tachie_motion.web.eye_renderer import validate_closed_eye, render_blink_states
+from tachie_motion.web.eye_renderer import validate_closed_eye
 from tachie_motion.web.preset_timeline import segments_by_frame
 
 
@@ -40,12 +41,53 @@ def _validated_base(psd, layers: list[dict]) -> dict:
     return {entry.path: entry.visible for entry in mapping.layers}
 
 
+def _plan_poses(segments, segment_frames, blink_frames, lab_indices, schedule, fps, smooth_open):
+    """Assign a PNG index to each *used* combination of preset, mouth and eye."""
+    unique = {}
+    requests = []
+    for config in segments:
+        signature = json.dumps({key: config[key] for key in (
+            "layers", "mouth", "aiueo_mouth", "mode", "blink_enabled",
+            "eyes", "blink_timing")}, sort_keys=True, allow_nan=False)
+        if signature not in unique:
+            if len(unique) >= 64:
+                raise ValueError("Too many distinct preset pose configurations")
+            unique[signature] = (config, {})
+        requests.append(unique[signature][1])
+
+    opened = ()
+    if any(config["mode"] == "open" for config in segments):
+        gate = (frame.mouth == "open" for frame in schedule.frames)
+        opened = (open_mouth_indices(gate, fps) if smooth_open else
+                  tuple(OPEN if active else CLOSED for active in gate))
+
+    indices = []
+    count = 0
+    for frame, segment in enumerate(segment_frames):
+        config = segments[segment]
+        if config["mode"] == "aiueo":
+            if lab_indices is None:
+                raise ValueError("Timeline aiueo requires verified LAB")
+            mouth = lab_indices[frame]
+        elif config["mode"] == "open":
+            mouth = opened[frame]
+        else:
+            mouth = CLOSED
+        key = (mouth, config["blink_enabled"] and blink_frames[frame])
+        poses = requests[segment]
+        if key not in poses:
+            poses[key] = count
+            count += 1
+        indices.append(poses[key])
+    return unique.values(), tuple(indices), count
+
+
 def render_timeline_states(
     psd, first: dict, changes: tuple[dict, ...], *,
     schedule, fps: int, mouth_groups: list[str] | None,
     eye_groups: list[str] | None, lab_indices: tuple[int, ...] | None,
     directory: Path, check_cancel: Callable[[], None],
-    validate_open_mouth: Callable,
+    validate_open_mouth: Callable, smooth_open: bool = True,
 ) -> tuple[list[Path], tuple[int, ...]]:
     """Render all unique preset states and schedule frame indices across changes."""
     segments = [first, *changes]
@@ -72,19 +114,17 @@ def render_timeline_states(
         sample_rate=schedule.sample_rate, fps=fps,
         frame_count=len(schedule.frames),
     )
-    pngs: list[Path] = []
-    descriptors: list[tuple[int, str, bool]] = []
-    cache: dict[str, tuple[int, str, bool]] = {}
-    for number, config in enumerate(segments):
+    plans, indices, count = _plan_poses(
+        segments, segment_frames, blink_frames, lab_indices, schedule, fps, smooth_open)
+    # The encoder retains a decoded RGBA copy of every scheduled pose.
+    # Old signed single-preset exports used the separate two-pose renderer
+    # without the timeline cap. Preserve that path's limits for exact restores.
+    if (changes or smooth_open) and count * psd.width * psd.height * 4 > 512 * 1024 * 1024:
+        raise ValueError("Timeline pose images exceed the 512 MiB RGBA safety budget")
+    pngs = [directory / f"pose-{i}.png" for i in range(count)]
+    # Validate even presets that are too short to intersect a frame center.
+    for config, poses in plans:
         check_cancel()
-        signature = json.dumps({key: config[key] for key in (
-            "layers", "mouth", "aiueo_mouth", "mode", "blink_enabled",
-            "eyes", "blink_timing")}, sort_keys=True, allow_nan=False)
-        if signature in cache:
-            descriptors.append(cache[signature])
-            continue
-        if len(cache) >= 64:
-            raise ValueError("Too many distinct preset pose configurations")
         base = _validated_base(psd, config["layers"])
         mode = config["mode"]
         if mode not in ("none", "open", "aiueo"):
@@ -100,48 +140,22 @@ def render_timeline_states(
                if mode == "aiueo" else None)
         if six is not None and lab_indices is None:
             raise ValueError("Timeline aiueo requires verified LAB")
-        # The sequence encoder retains one decoded RGBA copy of each pose.
-        # Bound even an adversarial timeline before allocating more pose PNGs.
-        mouth_pose_count = 6 if six is not None else 2 if shapes is not None else 1
-        pose_count = mouth_pose_count * (2 if closed_eye is not None else 1)
-        if (len(pngs) + pose_count) * psd.width * psd.height * 4 > 512 * 1024 * 1024:
-            raise ValueError("Timeline pose images exceed the 512 MiB RGBA safety budget")
-        pose_dir = directory / f"preset-{number}"
-        pose_dir.mkdir(parents=True, exist_ok=False)
-        if closed_eye is not None:
-            mouth_poses = (tuple(six[key] for key in AIUEO_KEYS) if six is not None
-                           else ({}, shapes["opened"]) if shapes is not None
-                           else ({},))
-            states = render_blink_states(psd, base, closed_eye, mouth_poses, pose_dir)
-        elif six is not None:
-            states = render_aiueo_states(psd, base, six, pose_dir)
-        else:
-            states = []
-            for name in (("closed", "opened") if shapes else ("base",)):
-                check_cancel()
-                pose = dict(base)
-                if shapes and name == "opened":
-                    pose.update(shapes["opened"])
-                validate_psdtool_state(tuple(walk_layers(psd)), pose, "timeline pose")
-                for layer, visible in pose.items():
-                    resolve_layer(psd, layer).visible = visible
-                image = pose_dir / (name + ".png")
-                write_fixed_crop_png(psd, image, padding=16)
-                states.append(image)
-        descriptor = (len(pngs), mode, closed_eye is not None)
-        cache[signature] = descriptor
-        descriptors.append(descriptor)
-        pngs.extend(states)
-    indices = []
-    for frame, segment in enumerate(segment_frames):
-        offset, mode, blinking = descriptors[segment]
-        if mode == "aiueo":
-            assert lab_indices is not None
-            mouth = lab_indices[frame]
-        elif mode == "open":
-            mouth = int(schedule.frames[frame].mouth == "open")
-        else:
-            mouth = 0
-        indices.append(offset + 2 * mouth + int(blink_frames[frame])
-                       if blinking else offset + mouth)
-    return pngs, tuple(indices)
+        summaries = tuple(walk_layers(psd))
+        if not poses:
+            validate_psdtool_state(summaries, base, "timeline pose")
+        for (mouth, blinking), index in poses.items():
+            check_cancel()
+            pose = dict(closed_eye if blinking else base)
+            half_open = ()
+            if six is not None:
+                pose.update(six[AIUEO_KEYS[mouth]])
+            elif shapes and mouth != CLOSED:
+                opened = shapes["opened"]
+                pose.update(opened)
+                if mouth == HALF_OPEN and any(base[p] != v for p, v in opened.items()):
+                    half_open = tuple(p for p, visible in opened.items() if visible)
+            validate_psdtool_state(summaries, pose, "timeline pose")
+            for layer, visible in pose.items():
+                resolve_layer(psd, layer).visible = visible
+            write_fixed_crop_png(psd, pngs[index], padding=16, half_open=half_open)
+    return pngs, indices

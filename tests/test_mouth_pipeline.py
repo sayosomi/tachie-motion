@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -367,8 +368,12 @@ class MouthPipelineIntegrationTests(unittest.TestCase):
             # One PCM-bearing MOV is referenced by both OTIO tracks; WAV is not.
             self.assertEqual(set(folder.iterdir()), {psd, wav, mov, otio})
             self.assertEqual((psd.read_bytes(), wav.read_bytes()), original)
-            # The writer's independently decoded checker already confirmed
-            # source-state fidelity in each of the four scheduled frames.
+            # Isolated one-frame bursts should use the half-height opening.
+            raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(mov),
+                                           "-pix_fmt", "rgba", "-f", "rawvideo", "-"])
+            alpha = Image.frombytes("RGBA", (64, 64 * 4), raw).getchannel("A")
+            self.assertEqual([sum(alpha.getpixel((20, y + 64*i)) > 127
+                                  for y in range(12, 29)) for i in range(4)], [3, 5, 3, 5])
             self.assertFalse(list(folder.glob(".tachie-mouth-*")))
 
     def test_odd_height_crop_produces_verified_even_height_mov(self):

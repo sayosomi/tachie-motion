@@ -7,6 +7,7 @@ semantics change; older records must not authorize reuse under a new engine.
 from pathlib import Path
 from typing import Any
 
+from tachie_motion.lipsync.open_mouth import OPEN_REVISION
 from tachie_motion.web.selective_recipe import (
     FileDigest, digest_regular_file, fingerprint_render_recipe,
 )
@@ -31,7 +32,11 @@ def capture_recipe_sources(payload: dict[str, Any]) -> tuple[FileDigest, FileDig
 
 def render_recipe(payload: dict[str, Any],
                   sources: tuple[FileDigest, FileDigest, FileDigest | None]) -> str:
+    revision = RENDER_ENGINE_REVISION
+    if payload["mode"] == "open" or any(
+            change.get("mode") == "open" for change in payload.get("timeline_changes") or []):
+        revision += "-" + OPEN_REVISION
     return fingerprint_render_recipe(
         payload, psd=sources[0], wav=sources[1], lab=sources[2],
-        engine_revision=RENDER_ENGINE_REVISION,
+        engine_revision=revision,
     )

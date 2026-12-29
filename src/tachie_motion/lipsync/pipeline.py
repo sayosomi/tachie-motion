@@ -7,6 +7,7 @@ import stat
 import tempfile
 
 from tachie_motion.audio.volume import VolumeSchedule, analyze_wav
+from tachie_motion.lipsync.open_mouth import open_mouth_indices
 from tachie_motion.psd.mouth_variants import render_mouth_variants
 from tachie_motion.render.probe import ProresReport
 from tachie_motion.render.sequence import encode_prores_sequence
@@ -88,13 +89,13 @@ def export_mouth_animation(
     ) as otio_dir:
         stage_mov = Path(frame_dir) / "staged.mov"
         stage_otio = Path(otio_dir) / "staged.otio"
-        closed_png, open_png = render_mouth_variants(
+        pngs = render_mouth_variants(
             psd, closed_path=closed_path, open_path=open_path,
-            directory=Path(frame_dir), padding=padding,
+            directory=Path(frame_dir), padding=padding, include_half_open=True,
         )
-        indices = tuple(1 if frame.mouth == "open" else 0 for frame in schedule.frames)
+        indices = open_mouth_indices((frame.mouth == "open" for frame in schedule.frames), fps)
         report = encode_prores_sequence(
-            [closed_png, open_png], indices, stage_mov,
+            pngs, indices, stage_mov,
             fps=fps, ffmpeg=ffmpeg, ffprobe=ffprobe,
         )
         # The inspected output already confirms exact rate and frame count.

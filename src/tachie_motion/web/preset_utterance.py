@@ -1,4 +1,4 @@
-"""One-WAV preset-snapshot export, initial none/open slice.
+"""One-WAV preset-snapshot export with optional preset changes.
 
 Never use original PSD visibility in place of the chosen unified preset.
 Unsupported animation modes fail explicitly instead of exporting misleading media.
@@ -126,7 +126,7 @@ def export_preset_utterance(
     blink_timing: dict | None = None,
     timeline_changes: list[dict] | None = None,
     protect_otio_references: bool = False,
-    include_audio: bool = True, scale_divisor: int = 1,
+    include_audio: bool = True, scale_divisor: int = 1, smooth_open: bool = True,
     progress: tuple[ExportProgress, str] | None = None,
 ):
     """Generate a preset-backed PCM MOV with optional OTIO for callers that need it.
@@ -178,8 +178,7 @@ def export_preset_utterance(
     psd, base = validated_snapshot(psd_path, fingerprint, layers)
     report("PSDレイヤーを検証中", 7)
     closed_eye = (validate_closed_eye(psd, base, eyes, eye_groups, mouth_groups)
-                  if blink_enabled else None)
-    shapes = validate_open_mouth(psd, base, mouth, mouth_groups) if mode == "open" else None
+                  if blink_enabled and mode != "open" else None)
     six = (validate_aiueo_mouth(psd, base, aiueo_mouth, mouth_groups)
            if mode == "aiueo" else None)
     check_cancel()
@@ -204,11 +203,11 @@ def export_preset_utterance(
         )
     else:
         intervals, lab_identity = None, None
-        indices = tuple(1 if shapes and frame.mouth == "open" else 0
-                        for frame in schedule.frames)
+        indices = (0,) * len(schedule.frames)
     if len(indices) != len(schedule.frames):
         raise ValueError("LAB video frame count disagrees with WAV timing")
-    if closed_eye is not None and not changes:
+    use_timeline = bool(changes) or mode == "open"
+    if closed_eye is not None and not use_timeline:
         blink_frames = schedule_random_blink_frames(
             frame_count=len(indices), **blink_timing,
         )
@@ -218,7 +217,7 @@ def export_preset_utterance(
     try:
         directory = Path(work.name)
         report("PSD画像を合成中", 16)
-        if changes:
+        if use_timeline:
             pngs, indices = render_timeline_states(
                 psd,
                 {"layers": layers, "mouth": mouth, "aiueo_mouth": aiueo_mouth,
@@ -228,11 +227,10 @@ def export_preset_utterance(
                 eye_groups=eye_groups,
                 lab_indices=indices if intervals is not None else None,
                 directory=directory, check_cancel=check_cancel,
-                validate_open_mouth=validate_open_mouth,
+                validate_open_mouth=validate_open_mouth, smooth_open=smooth_open,
             )
         elif closed_eye is not None:
             mouth_poses = (tuple(six[key] for key in AIUEO_KEYS) if six is not None
-                           else ({}, shapes["opened"]) if shapes is not None
                            else ({},))
             pngs = render_blink_states(psd, base, closed_eye, mouth_poses, directory)
             indices = compose_mouth_eye_indices(
@@ -241,18 +239,8 @@ def export_preset_utterance(
         elif six is not None:
             pngs = render_aiueo_states(psd, base, six, directory)
         else:
-            pngs = []
-            for state in (("closed", "opened") if shapes else ("base",)):
-                # Each frame starts from the preset's current fixed visibility.
-                # Paired closed data never overrides the fixed resting pose.
-                for path, visible in base.items():
-                    resolve_layer(psd, path).visible = visible
-                if shapes and state == "opened":
-                    for path, visible in shapes["opened"].items():
-                        resolve_layer(psd, path).visible = visible
-                png = directory / (state + ".png")
-                write_fixed_crop_png(psd, png, padding=16)
-                pngs.append(png)
+            pngs = [directory / "base.png"]
+            write_fixed_crop_png(psd, pngs[0], padding=16)
         check_cancel()
         report("PSD画像合成完了", 25)
         if psd_snapshot_token(str(psd_path)) != fingerprint:

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import stat
 
+from tachie_motion.lipsync.open_mouth import OPEN_REVISION
 from tachie_motion.psd.pose_cache import PoseCache
 from .production_publish import ProductionPublication
 from .selective_attestation import authenticated_timeline, sign_timeline
@@ -33,7 +34,8 @@ def _recipe_key(recipe):
 
 
 class ProductionHistory:
-    def __init__(self, stage, destination, title, reuse, actor, progress, *, link=None, check_only=False):
+    def __init__(self, stage, destination, title, reuse, actor, progress, *,
+                 link=None, check_only=False, exact=False):
         self.poses = PoseCache()
         self.stage = stage
         self.destination = destination
@@ -45,6 +47,7 @@ class ProductionHistory:
         self.publication = ProductionPublication(destination, title, actor, read_signed_timeline)
         self.link = link
         self.check_only = check_only
+        self.exact = exact
         self.progress = progress
         if reuse:
             self.candidates = self.publication.candidates
@@ -54,6 +57,13 @@ class ProductionHistory:
         if path not in self.sources:
             self.sources[path] = digest_regular_file(path)
         return self.sources[path].sha256
+
+    def open_revision(self, recipe):
+        # Only explicit archive/restore can require the original two-pose MOV.
+        # Normal export and linked edits always upgrade the affected speakers.
+        if self.exact and self.link and _recipe_key(recipe) in self.link.records:
+            return None
+        return OPEN_REVISION
 
     def reserve(self, recipe):
         # Another wait may need this MOV after its former slot changes duration.

@@ -1,4 +1,4 @@
-"""Lossless, export-local PNG reuse for visibility-only PSD edits."""
+"""Lossless, export-local PNG reuse for PSD visibility and mouth poses."""
 from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -41,11 +41,11 @@ class PoseCache:
         self._size += len(png)
 
 
-def active_pose(psd, padding):
+def active_pose(psd, padding, half_open=()):
     binding = _active.get()
     if binding is None:
         return None
     cache, digest = binding
     # Traversal order and hierarchy are fixed by the PSD content digest.
     visibility = bytes(layer.visible for layer in psd.descendants())
-    return cache, (digest, padding, visibility)
+    return cache, (digest, padding, visibility, half_open)

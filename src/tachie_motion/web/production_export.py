@@ -99,6 +99,13 @@ def _movie(row, animation, speaker, collection, presets, source, fps, divisor, n
                   psd=history.source(payload["psd_path"]), wav=history.source(payload["wav"]),
                   lab=history.source(payload["wav"].with_suffix(".lab")) if lab_id else None)
 
+    if mode == "open":
+        revision = history.open_revision(recipe)
+        if revision is None:
+            payload["smooth_open"] = False
+        else:
+            recipe["open_revision"] = revision
+
     def render(path):
         progress = history.progress
         result = export_preset_utterance(mov=path, **payload,
@@ -283,7 +290,7 @@ def export_production(project: dict, output_dir: str, character_id=None, reuse=T
         history = None
         try:
             history = ProductionHistory(stage, destination, title, reuse, character_id, progress,
-                                        link=prior, check_only=bool(trash))
+                                        link=prior, check_only=bool(trash), exact=exact)
             if history.publication.linked != (prior is not None):
                 raise ValueError("連携専用の書き出し先です。Resolveから開いてください。")
             if prior and (set(history.publication.before) != {prior.path} or
