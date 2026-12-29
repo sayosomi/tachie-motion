@@ -128,15 +128,18 @@ local function manageCompound()
             return false
         end
         local limit = os.time() + 10
-        local started = false
+        local lastPulse = -1
+        local prefix = stem .. "-live"
         repeat
             bmd.wait(0.25)
             for _, dir in ipairs(storage:GetSubFolderList(inbox) or {}) do
                 local name = dir:match("([^/]+)/?$")
                 if name == stem .. "-failed" then return false end
                 if name == stem .. "-ok" then return true end
-                if not started and name == stem .. "-busy" then
-                    started, limit = true, os.time() + 3600
+                local pulse = name == stem .. "-busy" and 0
+                if name:sub(1, #prefix) == prefix then pulse = tonumber(name:sub(#prefix+1)) end
+                if pulse and pulse > lastPulse then
+                    lastPulse, limit = pulse, os.time() + 60
                 end
             end
         until os.time() >= limit

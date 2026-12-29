@@ -109,7 +109,7 @@ export default function ProductionProjectFiles({
     }
   }
 
-  async function verify(candidate: Staged) {
+  async function verify(candidate: Staged, initialResolveOpen = false) {
     const result: NextProjectInspection = await inspectNextProjectSources(
       candidate.file, candidate.psdPaths, candidate.wavPaths,
       new Set(candidate.approved), inspect);
@@ -119,7 +119,7 @@ export default function ProductionProjectFiles({
       return;
     }
     setStage({ ...candidate, problems: [] });
-    if (!candidate.revision && !window.confirm("複数キャラ制作プロジェクトを読み込み、現在の制作画面の編集内容を置き換えますか？保存ファイルは変更しません。")) {
+    if (!initialResolveOpen && !window.confirm("複数キャラ制作プロジェクトを読み込み、現在の制作画面の編集内容を置き換えますか？保存ファイルは変更しません。")) {
       setStatus("読み込みをキャンセルしました。現在の編集内容は保持しています。");
       return;
     }
@@ -167,7 +167,7 @@ export default function ProductionProjectFiles({
         approved: [], problems: [],
       };
       setStage(candidate);
-      await verify(candidate);
+      await verify(candidate, !!revision);
     } catch (failure) {
       setError("制作プロジェクトを読み込めません：" + why(failure));
     } finally {

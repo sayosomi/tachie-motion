@@ -57,15 +57,7 @@ def normalized(path):
 def selected_link(selected):
     folder = selected.parent
     path = folder / (folder.name + ".otio")
-    # Resolve may return decomposed Japanese file names on macOS.
-    try:
-        link = read_link(path)
-    except (OSError, ValueError):
-        canonical = Path(normalized(path))
-        if canonical == path or not path.samefile(canonical):
-            raise
-        path = canonical
-        link = read_link(path)
+    link = read_link(path)
     if normalized(selected) not in {normalized(p) for p in link.files}:
         raise ValueError("選択したMOVは連携用の生成履歴と一致しません。")
     return link
@@ -148,8 +140,9 @@ class ResolveInbox(MetadataInbox):
                     continue
                 self.signal(stem, "busy")
                 try:
-                    success = self._process(match, data)
-                except Exception:
+                    with self.heartbeat(stem):
+                        success = self._process(match, data)
+                except BaseException:
                     self.signal(stem, "failed")
                     raise
                 self.signal(stem, "ok" if success else "failed")

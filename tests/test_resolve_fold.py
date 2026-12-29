@@ -1,6 +1,7 @@
 """Confirming a fold is separate from releasing the signed media."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 
@@ -78,3 +79,25 @@ class FoldTests(unittest.TestCase):
         self.token += "1"
         self.restore.side_effect = OSError("no space")
         self.assertFalse(self.request("expand"))
+
+    def test_interrupt_releases_the_waiting_menu_and_propagates(self):
+        self.restore.side_effect = KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.request("expand")
+        self.assertTrue((self.root / f"expand-24-{self.token}-failed").is_dir())
+
+    def test_heartbeat_advances_and_stops_with_the_job(self):
+        stem = f"expand-24-{self.token}"
+        second = Event()
+        signal = self.queue.signal
+
+        def record(key, status):
+            signal(key, status)
+            if status == "live2":
+                second.set()
+
+        with patch.object(self.queue, "signal", side_effect=record):
+            with self.queue.heartbeat(stem, interval=0.01):
+                self.assertTrue(second.wait(2))
+        self.assertFalse((self.root / f"{stem}-live1").exists())
+        self.assertEqual(len(list(self.root.glob(f"{stem}-live*"))), 1)

@@ -5,11 +5,11 @@ local pool = project and project:GetMediaPool()
 local timeline = project and project:GetCurrentTimeline()
 if not timeline then print("タイムラインを開いてください。") return end
 
-local function visit(video, consume)
+local function visit(video, consume, insideCompound)
     for n = 1, video:GetTrackCount("video") do
         for _, item in ipairs(video:GetItemListInTrack("video", n) or {}) do
-            local child = item:GetCompoundClip()
-            if video == timeline and child then visit(child, consume)
+            local child = not insideCompound and item:GetCompoundClip()
+            if child then visit(child, consume, true)
             else consume(item:GetMediaPoolItem()) end
         end
     end

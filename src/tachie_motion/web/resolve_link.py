@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import unicodedata
 
 from .atomic_rename import rename_noreplace
 from .batch_publish import require_batch_recovery_clear
@@ -74,12 +75,20 @@ def read_link(path):
             or path.resolve(strict=True) != path):
         raise ValueError("連携用に書き出した元のOTIOを選択してください。")
     require_batch_recovery_clear(path.parent)
-    if [p for p in path.parent.iterdir() if p.suffix.lower() == ".otio"] != [path]:
-        raise ValueError("連携専用フォルダに別のOTIOがあります。")
     doc = read_signed_timeline(path)
     meta = doc.get("metadata", {})
+    # Resolve may normalize the entire path, even when the parent directory
+    # and the title originally used different Unicode forms on macOS.
+    scope = meta.get("tachie_scope")
+    if SNAPSHOT in meta and scope and scope != [str(path.parent), path.stem, None]:
+        signed = Path(scope[0]) / (scope[1] + ".otio")
+        if (unicodedata.normalize("NFC", str(signed)) == unicodedata.normalize("NFC", str(path))
+                and signed.resolve(strict=True) == signed and path.samefile(signed)):
+            path = signed
     if SNAPSHOT not in meta or meta.get("tachie_scope") != [str(path.parent), path.stem, None]:
         raise ValueError("このMacで作成した署名付き連携OTIOが必要です。")
+    if [p for p in path.parent.iterdir() if p.suffix.lower() == ".otio"] != [path]:
+        raise ValueError("連携専用フォルダに別のOTIOがあります。")
     return Link(path, doc)
 
 
@@ -113,10 +122,16 @@ def move_verified(link, checked, trash):
         if read_link(link.path).revision != link.revision:
             raise ValueError("収納中に連携OTIOが変更されました。")
         trash(stage)
-    except BaseException:
+    except BaseException as cause:
+        failures = []
         for path, target in reversed(moved):
-            if os.path.lexists(target):
+            try:
                 rename_noreplace(target, path)
+            except OSError:
+                failures.append(path.name)
+        if failures:
+            raise OSError(f"収納失敗（{cause}）。元の場所に戻せなかった MOV が {len(failures)} 本あります。"
+                          f"退避先とゴミ箱を確認してください。\n{stage}") from cause
         if stage.exists():
             stage.rmdir()
         raise

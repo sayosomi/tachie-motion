@@ -42,6 +42,22 @@ print(json.dumps(dict(fixture(Path(sys.argv[1])), outputDir=sys.argv[1])))
       data: { path: result.otio, revision: "wrong" },
     });
     expect(refused.status()).toBe(400);
+
+    // A failed initial open releases the editor. Retrying must ask before
+    // replacing anything the user has edited in the meantime.
+    await page.goto("about:blank");
+    await page.route("**/api/wav", route => route.fulfill({
+      status: 400, json: { detail: "missing wav" },
+    }), { times: 1 });
+    await page.goto(url);
+    await page.getByRole("button", { name: "設定", exact: true }).click();
+    const retry = page.getByRole("button", { name: "再確認して読み込む" });
+    await expect(retry).toBeVisible();
+    page.removeAllListeners("dialog");
+    page.once("dialog", d => d.dismiss());
+    await retry.click();
+    await expect(page.getByText(/読み込みをキャンセルしました/)).toBeVisible();
+    await expect(update).toHaveCount(0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

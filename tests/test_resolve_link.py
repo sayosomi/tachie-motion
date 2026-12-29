@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+import unicodedata
 from unittest.mock import patch
 
 from test_production_export import fixture
@@ -71,6 +72,38 @@ class ResolveLinkTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.export(result["revision"])
         self.assertEqual(same, (self.path.read_bytes(), self.movies()))
+
+    def test_mixed_unicode_folder_and_title(self):
+        from tachie_motion.web.resolve_bridge import selected_link, read_link
+        parent = self.root / unicodedata.normalize("NFD", "ビデオ")
+        parent.mkdir()
+        if not (self.root / "ビデオ").exists():
+            self.skipTest("Requires a Unicode normalization-insensitive filesystem")
+        self.project["outputDir"] = str(parent)
+        self.project["naming"]["projectName"] = "デモ"
+        result = export_production(self.project, str(parent), link="create")
+        link = read_link(result["otio"])
+        movie = next(iter(link.files))
+        for form in ("NFC", "NFD"):
+            incoming = Path(unicodedata.normalize(form, str(movie)))
+            self.assertEqual(selected_link(incoming).path, link.path)
+
+    def test_restore_other_files_even_if_one_name_is_taken(self):
+        from tachie_motion.web.resolve_bridge import archive, read_link
+        before = self.movies()
+        last = list(read_link(self.path).files)[-1]
+
+        def conflict(stage):
+            last.write_bytes(b"new occupant")
+            raise OSError("trash unavailable")
+
+        with self.assertRaisesRegex(OSError, "trash unavailable") as failure:
+            archive(self.path, self.first["revision"], conflict)
+        stage, = self.folder.glob("tachie-movies-*")
+        self.assertIn(str(stage), str(failure.exception))
+        self.assertEqual(list(stage.iterdir()), [stage / last.name])
+        self.assertEqual((stage / last.name).read_bytes(), before[last.name])
+        self.assertEqual(self.movies(), before | {last.name: b"new occupant"})
 
     def test_fail_closed(self):
         from tachie_motion.web.resolve_bridge import archive, restore

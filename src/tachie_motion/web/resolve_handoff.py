@@ -1,14 +1,16 @@
 """Exchange Resolve metadata and per-request status with a running Mac editor."""
+from contextlib import contextmanager
 import csv
 import io
 import os
 from pathlib import Path
 import re
 import stat
+from threading import Event, Thread
 import time
 
 _REQUEST = re.compile(r"(fold|commit|expand)-(24|30|60)-([0-9]{1,12}-[0-9]{1,12})")
-_STATUS = re.compile(r"(.+)-(busy|ok|failed)")
+_STATUS = re.compile(r"(.+)-(busy|ok|failed|live[0-9]+)")
 
 
 def sources_from_csv(data):
@@ -61,10 +63,15 @@ class MetadataInbox:
             return data
 
     def requests(self):
-        if (self.inbox.is_symlink() or not self.inbox.is_dir() or
-                self.inbox.stat().st_mode & 0o077):
+        try:
+            mode = self.inbox.lstat().st_mode
+            if not stat.S_ISDIR(mode) or mode & 0o077:
+                return
+            entries = list(self.inbox.iterdir())
+        except OSError:
+            # Resolve integration is optional and can be removed while running.
             return
-        for path in self.inbox.iterdir():
+        for path in entries:
             try:
                 status = _STATUS.fullmatch(path.name)
                 if status and _REQUEST.fullmatch(status[1]):
@@ -84,3 +91,27 @@ class MetadataInbox:
     def signal(self, stem, status):
         # Resolve's internal Lua can list media folders, without arbitrary file IO.
         (self.inbox / f"{stem}-{status}").mkdir(mode=0o700)
+
+    @contextmanager
+    def heartbeat(self, stem, interval=5):
+        """Let Lua distinguish a long render from a terminated launcher."""
+        stopped = Event()
+
+        def tick():
+            count = 0
+            while not stopped.wait(interval):
+                try:
+                    self.signal(stem, f"live{count + 1}")
+                    if count:
+                        (self.inbox / f"{stem}-live{count}").rmdir()
+                except OSError:
+                    return
+                count += 1
+
+        worker = Thread(target=tick, daemon=True)
+        worker.start()
+        try:
+            yield
+        finally:
+            stopped.set()
+            worker.join()

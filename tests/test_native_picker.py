@@ -379,11 +379,15 @@ class MacLauncherTests(unittest.TestCase):
     def test_open_starts_both_children_and_waits_for_readiness(self):
         from unittest.mock import Mock
         launcher = self.launcher
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "frontend" / "node_modules").mkdir(parents=True)
+        self.enterContext(patch.object(launcher, "ROOT", root))
+        self.enterContext(patch("tachie_motion.web.resolve_bridge.INBOX", root / "not-installed"))
         web, picker = Mock(), Mock()
         web.poll.return_value = picker.poll.return_value = None
         with patch.object(launcher.sys, "platform", "darwin"), patch.object(
             launcher, "ready", side_effect=[False, False, True],
-        ) as ready, patch.object(launcher, "require_free"), patch("pathlib.Path.is_dir", return_value=True), patch.object(
+        ) as ready, patch.object(launcher, "require_free"), patch.object(
             launcher.subprocess, "run",
         ) as run, patch.object(launcher.subprocess, "Popen", side_effect=[web, picker]) as spawn, patch.object(
             launcher.time, "sleep", side_effect=[None, KeyboardInterrupt],
