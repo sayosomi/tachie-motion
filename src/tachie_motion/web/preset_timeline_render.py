@@ -116,10 +116,17 @@ def render_timeline_states(
     )
     plans, indices, count = _plan_poses(
         segments, segment_frames, blink_frames, lab_indices, schedule, fps, smooth_open)
-    # The encoder retains a decoded RGBA copy of every scheduled pose.
+    # Restore draws fresh blinks. If the first blink can fall within this WAV,
+    # budget both eye states for each used mouth, independently of today's draw.
+    budget_count = count
+    if (common_blink and common_blink["jitter_frames"] and
+            common_blink["phase_frames"] - common_blink["jitter_frames"] < len(indices)):
+        budget_count = sum(
+            2 * len({mouth for mouth, _ in poses}) if config["blink_enabled"] else len(poses)
+            for config, poses in plans)
     # Old signed single-preset exports used the separate two-pose renderer
     # without the timeline cap. Preserve that path's limits for exact restores.
-    if (changes or smooth_open) and count * psd.width * psd.height * 4 > 512 * 1024 * 1024:
+    if (changes or smooth_open) and budget_count * psd.width * psd.height * 4 > 512 * 1024 * 1024:
         raise ValueError("Timeline pose images exceed the 512 MiB RGBA safety budget")
     pngs = [directory / f"pose-{i}.png" for i in range(count)]
     # Validate even presets that are too short to intersect a frame center.

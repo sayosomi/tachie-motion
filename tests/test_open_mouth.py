@@ -73,6 +73,58 @@ class HalfOpenLayerTests(unittest.TestCase):
         self.assertEqual(half.getpixel((10, 20))[:3], (0, 0, 0))
         self.assertTrue(layer.clipping)
 
+    def test_invisible_clip_overhang_does_not_move_the_mouth(self):
+        for mode in ("RGB", "RGBA"):
+            with self.subTest(mode=mode):
+                psd = PSDImage.new(mode=mode, size=(100, 100))
+                group = psd.create_group(name="mouth")
+                group.create_pixel_layer(Image.new("RGBA", (20, 10), "red"), left=40, top=70)
+                detail = group.create_pixel_layer(
+                    Image.new("RGBA", (20, 70), "blue"), left=40, top=10)
+                detail.clipping = True
+                original = tuple(walk_layers(psd))
+                png = self.folder / "clip.png"
+                half = write_fixed_crop_png(psd, png, half_open=((0, 0), (0, 1)))
+                self.assertEqual(half.alpha_box, (40, 72, 60, 77))
+                self.assertEqual(tuple(walk_layers(psd)), original)
+                full = write_fixed_crop_png(psd, png)
+                self.assertEqual(full.alpha_box, (40, 70, 60, 80))
+
+    def test_clip_over_a_fixed_base_does_not_shrink_the_base(self):
+        psd = PSDImage.new(mode="RGB", size=(20, 80))
+        psd.create_pixel_layer(Image.new("RGBA", (20, 10), "red"), top=70)
+        detail = psd.create_pixel_layer(Image.new("RGBA", (20, 70), "blue"), top=10)
+        detail.clipping = True
+        png = self.folder / "detail.png"
+        report = write_fixed_crop_png(psd, png, padding=0, half_open=((1,),))
+        self.assertEqual(report.alpha_box, (0, 70, 20, 80))
+        with Image.open(png) as image:
+            self.assertEqual([image.getpixel((10, row))[:3] for row in (60, 62, 66, 67)],
+                             [(255, 0, 0), (0, 0, 255), (0, 0, 255), (255, 0, 0)])
+        self.assertTrue(detail.clipping)
+
+    def test_fixed_layer_between_selected_parts_keeps_its_stacking_order(self):
+        psd = PSDImage.new(mode="RGB", size=(20, 10))
+        psd.create_pixel_layer(Image.new("RGBA", (20, 10), "red"))
+        psd.create_pixel_layer(Image.new("RGBA", (20, 10), "green"))
+        psd.create_pixel_layer(Image.new("RGBA", (10, 10), "blue"))
+        png = self.folder / "stack.png"
+        write_fixed_crop_png(psd, png, padding=0, half_open=((2,), (0,)))
+        with Image.open(png) as image:
+            self.assertEqual(image.getpixel((5, 4))[:3], (0, 0, 255))
+            self.assertEqual(image.getpixel((15, 4))[:3], (0, 128, 0))
+            self.assertEqual(image.getpixel((5, 0))[:3], (0, 128, 0))
+
+    def test_adjacent_opaque_pieces_stay_opaque_at_an_odd_boundary(self):
+        psd = PSDImage.new(mode="RGB", size=(20, 10))
+        psd.create_pixel_layer(Image.new("RGBA", (20, 3), "red"))
+        psd.create_pixel_layer(Image.new("RGBA", (20, 7), "blue"), top=3)
+        png = self.folder / "parts.png"
+        write_fixed_crop_png(psd, png, padding=0, half_open=((0,), (1,)))
+        with Image.open(png) as image:
+            self.assertEqual(image.getbbox(), (0, 2, 20, 7))
+            self.assertEqual(image.crop((0, 2, 20, 7)).getchannel("A").getextrema(), (255, 255))
+
     def test_failed_composite_restores_source_tree(self):
         with patch("tachie_motion.psd.crop.composite_rgba", side_effect=RuntimeError("test")):
             with self.assertRaisesRegex(RuntimeError, "test"):
