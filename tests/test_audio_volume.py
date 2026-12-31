@@ -35,6 +35,21 @@ def make_wav(
 
 
 class VolumeScheduleTests(unittest.TestCase):
+    def test_clip_volume_precedes_hysteresis_without_touching_pcm(self):
+        with tempfile.TemporaryDirectory() as directory:
+            wav = Path(directory) / "clip.wav"
+            make_wav(wav, frames=[(v,) for v in [1000, 500, 400, 32000, 0] for _ in range(16)])
+            raw = analyze_wav(wav)
+            boosted = analyze_wav(wav, clip_volume_db=6)
+            self.assertEqual([f.mouth for f in raw.frames], ["closed"] * 3 + ["open", "closed"])
+            self.assertEqual([f.mouth for f in boosted.frames],
+                             ["open", "open", "closed", "open", "closed"])
+            self.assertEqual(boosted.pcm_sha256, raw.pcm_sha256)
+            self.assertEqual(analyze_wav(wav, clip_volume_db=0), raw)
+            for bad in (True, None, "-1", -101, 30.001, float("nan"), float("inf")):
+                with self.subTest(value=bad), self.assertRaises(ValueError):
+                    analyze_wav(wav, clip_volume_db=bad)
+
     def test_pure_gate_threshold_boundaries_and_validation(self):
         result = gate_levels(
             [0.0, 0.2, 0.1, 0.099, 0.25, 0.1, 0.0],

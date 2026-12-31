@@ -3,6 +3,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from .audio_import import AudioClip, choose_tracks, import_rows, track_summary, wav_path
+from .clip_volume import VOLUME_EFFECT, otio_volume
 from .still_timing import wait_frames
 
 
@@ -39,7 +40,7 @@ def _check_edit(item):
     unsupported = any(
         effect.get("OTIO_SCHEMA") != "Effect.1" or
         effect.get("metadata", {}).get("Resolve_OTIO", {}).get("Effect Name") !=
-        "Fairlight Clip Volume and Fades" for effect in effects
+        VOLUME_EFFECT for effect in effects
     )
     if item.get("enabled", True) is not True or unsupported:
         raise ValueError("無効な音声やエフェクト付きの音声には対応していません。")
@@ -101,7 +102,8 @@ def _collect(stack, tracks, selected, fps):
             offset = _seconds(source["start_time"]) - origin
             if duration <= 0 or offset < 0:
                 raise ValueError(f"「{Path(path).name}」の使用範囲が不正です。")
-            clips.append(AudioClip(cursor, duration, path, offset, number))
+            clips.append(AudioClip(cursor, duration, path, offset, number,
+                                   otio_volume(item.get("effects", []))))
             if len(clips) > 2000:
                 raise ValueError("WAVは2000件まで取り込めます。")
             cursor += duration

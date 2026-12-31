@@ -67,6 +67,36 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(result["openingWait"], {"enabled": False, "secondsOverride": None})
         self.assertTrue(all(not row["waitAfter"] for row in result["wavs"]))
 
+    def test_fixed_volume_is_per_clip_and_survives_unassigned_otio_export(self):
+        def effect(value, enabled=True, keys=None):
+            param = {"Parameter ID": "volume", "Parameter Value": value, "Key Frames": keys or {}}
+            meta = {"Effect Name": "Fairlight Clip Volume and Fades", "Enabled": enabled,
+                    "Parameters": [{"Parameter ID": "fadeIn", "Parameter Value": 42}, param]}
+            return dict(OTIO_SCHEMA="Effect.1", metadata={"Resolve_OTIO": meta})
+
+        clips = [dict(self.a, effects=[eff]) for eff in (
+            effect(-8.2), effect(30), effect(-100), effect(4, False), effect(0), effect(2, keys={"1": 4}))]
+        rows = self.read(track(*clips))["wavs"]
+        self.assertEqual([r.get("clipVolumeDb") for r in rows], [-8.2, 30, -100, None, None, None])
+        self.assertTrue(rows[-1].pop("volumeSkipped"))
+        for i, row in enumerate(rows):
+            row.update(id=str(i), speakerId=None)
+        doc = production_timeline("test", 30, [], rows, {}, {}, self.root, self.root / "stage",
+                                  include_unassigned=True)
+        audio, = doc["tracks"]["children"]
+        emitted = [c["effects"] for c in audio["children"]]
+        self.assertEqual([len(items) for items in emitted], [1, 1, 1, 0, 0, 0])
+        for items, value in zip(emitted[:3], [-8.2, 30, -100], strict=True):
+            meta = items[0]["metadata"]["Resolve_OTIO"]
+            self.assertEqual(meta["Effect Name"], "Fairlight Clip Volume and Fades")
+            param, = meta["Parameters"]
+            self.assertEqual((param["Parameter ID"], param["Parameter Value"]), ("volume", value))
+            self.assertEqual(param["Key Frames"], {})
+        for effects in ([effect(True)], [effect(-101)], [effect(31)], [effect(2), effect(-2)],
+                        [effect("6")], [effect(1, enabled=1)], [effect(float("nan"))]):
+            with self.subTest(effects=effects), self.assertRaisesRegex(ValueError, "音量"):
+                self.read(track(dict(self.a, effects=effects)))
+
     def test_overlap_without_explicit_selection(self):
         result = self.read(track(self.a), track(gap(29), self.b))
         self.assertEqual([r["timelineStart"] for r in result["wavs"]], [0, 29])

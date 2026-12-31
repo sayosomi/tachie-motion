@@ -11,8 +11,8 @@ export type TrackChoice = Track & {
 };
 export type TrackSelection = { file: File; fps: number; tracks: TrackChoice[] };
 type Timeline = Pick<NextProjectFile, "fps" | "openingWait"> & {
-  wavs: (Pick<SharedProjectWav, "wavPath" | "wav" | "waitAfter" | "waitSecondsOverride" | "sourceRange" | "timelineStart">
-    & { track: number })[];
+  wavs: (Pick<SharedProjectWav, "wavPath" | "wav" | "waitAfter" | "waitSecondsOverride" |
+    "sourceRange" | "timelineStart" | "clipVolumeDb"> & { track: number; volumeSkipped?: boolean })[];
 };
 
 async function request<T>(file: File, params: URLSearchParams, signal?: AbortSignal): Promise<T> {
@@ -58,16 +58,19 @@ export async function inspectTimeline(
     base = await addLibraryCharacter(base, snapshot, id);
   }
   if (snapshot) assertCurrentLibrary(snapshot);
-  const next = addProductionWavs(base, data.wavs.map(({ track, ...row }) => {
+  const skipped = new Set<string>();
+  const next = addProductionWavs(base, data.wavs.map(({ track, volumeSkipped, ...row }) => {
     if (!chosen.has(track)) throw new Error("選択したトラックと読み込み結果が一致しません。");
     const speaker = chosen.get(track);
-    return { ...row, id: crypto.randomUUID(), speakerId: speaker ?? null, speakerManual: speaker !== undefined };
+    const id = crypto.randomUUID();
+    if (volumeSkipped) skipped.add(id);
+    return { ...row, id, speakerId: speaker ?? null, speakerManual: speaker !== undefined };
   }));
   signal.throwIfAborted();
   const automatic = next.wavs.filter(unassigned);
   const result = automatic.length ? await inferSpeakers(next, snapshot, automatic) : { project: next, failures: [] };
   if (!fitsProjectFile(result.project)) throw new Error("制作JSONの容量上限を超えています。");
-  return { ...result, numbers: data.wavs.map(row => row.track), snapshot };
+  return { ...result, numbers: data.wavs.map(row => row.track), skipped, snapshot };
 }
 
 export type TimelinePreview = Awaited<ReturnType<typeof inspectTimeline>>;

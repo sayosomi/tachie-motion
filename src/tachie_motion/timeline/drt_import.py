@@ -8,6 +8,7 @@ import zipfile
 import zlib
 
 from .audio_import import AudioClip, choose_tracks, import_rows, track_summary, wav_path
+from .clip_volume import drt_volume
 
 
 def _xml(archive, info):
@@ -83,7 +84,8 @@ def _read(data, selected, list_tracks):
             if len(clips) >= 2000:
                 raise ValueError("WAVは2000件まで取り込めます。")
             clips.append(AudioClip(Fraction(position, fps), Fraction(count, fps),
-                                   path, Fraction(offset, fps), number))
+                                   path, Fraction(offset, fps), number,
+                                   drt_volume(item.findtext("EffectFiltersBA"))))
     return clips, Fraction(end, fps), fps
 
 

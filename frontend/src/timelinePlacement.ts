@@ -65,3 +65,7 @@ export function timelineView(project: NextProjectFile) {
   end += pauseFrames(tail.waitAfter, tail.waitSecondsOverride, project.fps);
   return { rows, end };
 }
+
+export function formatClipVolume(db = 0) {
+  return (db > 0 ? "+" : "") + db + " dB";
+}
