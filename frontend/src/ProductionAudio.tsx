@@ -3,6 +3,7 @@ import useWavPlayback from "./WavPlayback";
 import useEditorWaveform from "./useEditorWaveform";
 import WavWaveform from "./WavWaveform";
 import { wavFilename } from "./utteranceItems";
+import { formatClipVolume } from "./timelinePlacement";
 
 export default function ProductionAudio({ item, disabled }: {
   item: NextProjectFile["wavs"][number]; disabled: boolean;
@@ -15,6 +16,7 @@ export default function ProductionAudio({ item, disabled }: {
   const playing = player.activeId && !player.paused;
   return <>
     {player.audioElement}
+    {!!item.clipVolumeDb && <p className="hint">クリップ音量 {formatClipVolume(item.clipVolumeDb)}　試聴・波形・MOV内の音声は元の音量です。</p>}
     {range && <p className="hint">元WAVの使用範囲　{range.start} ～ {range.start + range.duration} フレーム（{range.rate} fps・終了位置を含まず）</p>}
     <div className="audio-strip">
       <button disabled={disabled} onClick={() => player.toggleItem(item.id)}>

@@ -9,6 +9,7 @@ import tempfile
 from . import resolve_link
 from .batch_publish import STAGE_PREFIX
 
+from tachie_motion.audio.volume import validate_clip_volume
 from tachie_motion.timeline.otio_json import write_otio
 from tachie_motion.timeline.placement import plan
 from tachie_motion.timeline.production import production_timeline, speech_range
@@ -90,6 +91,9 @@ def _movie(row, animation, speaker, collection, presets, source, fps, divisor, n
         otio=None, include_audio=speaker, scale_divisor=divisor, timeline_changes=changes,
         mouth_groups=groups.get("mouth"), eye_groups=groups.get("eyes"),
         lab_source_identity=lab_id, **initial)
+    # Only open depends on gain. Keep old recipe keys for unity and for listeners.
+    if mode == "open" and row.get("clipVolumeDb", 0):
+        payload["clip_volume_db"] = float(row["clipVolumeDb"])
     settings = dict(payload)
     if mode == "none":
         settings["mouth_groups"] = None
@@ -169,6 +173,7 @@ def _render(project, history, title, character_id, fresh, linked, exact, trash):
         waits[None] = (_frames(opening["secondsOverride"] or default, fps), [])
     for row in rows:
         speech_range(row, fps)
+        validate_clip_volume(row.get("clipVolumeDb", 0))
         if row["speakerId"] is not None and row["speakerId"] not in actors:
             raise ValueError("話者が出演キャラに含まれていません")
         if row["waitAfter"]:

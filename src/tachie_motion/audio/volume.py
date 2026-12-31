@@ -114,9 +114,17 @@ def _ceil_div(numerator: int, denominator: int) -> int:
     return (numerator + denominator - 1) // denominator
 
 
+def validate_clip_volume(value: object) -> float:
+    """Resolve Inspector's fixed clip gain, in dB. Missing gain defaults to 0 at the caller."""
+    if type(value) not in (int, float) or not -100 <= value <= 30:
+        raise ValueError("クリップ音量は −100 ～ +30 dB の数値で指定してください。")
+    return float(value)
+
+
 def analyze_wav(
     path: Path, *, fps: int = 30,
     open_threshold: float = 0.05, close_threshold: float = 0.025,
+    clip_volume_db: float = 0,
 ) -> VolumeSchedule:
     """Analyze consecutive sample windows without loading the whole WAV.
 
@@ -128,6 +136,7 @@ def analyze_wav(
     if fps not in (24, 30, 60):
         raise ValueError("fps must be 24, 30 or 60")
     _validate_thresholds(open_threshold, close_threshold)
+    gain = 10 ** (validate_clip_volume(clip_volume_db) / 20)
     if not path.is_file():
         raise ValueError("WAV does not exist or is not a file")
 
@@ -162,6 +171,9 @@ def analyze_wav(
                 if expected:
                     normalized = _normalized_pcm(data, width)
                     rms = float(np.sqrt(np.mean(normalized * normalized)))
+                    # Scale the gate input, never the samples used for the MOV.
+                    # Levels above full scale all pass the normalized gate.
+                    rms = min(rms * gain, 1.0)
                 else:
                     rms = 0.0
                 levels.append((start, end, rms))

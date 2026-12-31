@@ -66,6 +66,37 @@ class OpenExportTests(unittest.TestCase):
         result = export_production(self.project, str(self.root))
         self.assertEqual(self.heights(result), [4, 6, 12, 4, 12, 6, 4])
 
+    def test_clip_volume_changes_only_open_video_and_otio_not_pcm(self):
+        row = self.project["wavs"][0]
+        row.update(timelineStart=15, sourceRange=dict(start=1, duration=5, rate=30),
+                   clipVolumeDb=-15)
+        quiet = export_production(self.project, str(self.root))
+        # 0.25 * 10**(-15/20) is below the 0.05 opening threshold.
+        self.assertEqual(self.heights(quiet), [4] * 7)
+        row["clipVolumeDb"] = 6.5
+        loud = export_production(self.project, str(self.root))
+        self.assertEqual((loud["rendered"], loud["reused"]), (1, 1))
+        self.assertEqual(self.heights(loud), [4, 6, 12, 12, 12, 6, 4])
+        video, audio = json.loads(Path(loud["otio"]).read_text())["tracks"]["children"]
+        self.assertFalse(any(item["effects"] for item in video["children"]))
+        gap, clip = audio["children"]
+        self.assertEqual(gap["effects"], [])
+        self.assertEqual(clip["source_range"]["start_time"]["value"], 1)
+        effect, = clip["effects"]
+        self.assertEqual(effect["effect_name"], "Resolve Effect")
+        meta = effect["metadata"]["Resolve_OTIO"]
+        self.assertEqual((meta["Type"], meta["Enabled"]), (62, True))
+        self.assertEqual(meta["Parameters"][0]["Parameter Value"], 6.5)
+
+        self.animation.update(lipModeOverride="none")
+        export_production(self.project, str(self.root))
+        row["clipVolumeDb"] = -7
+        result = export_production(self.project, str(self.root))
+        self.assertEqual(result["rendered"], 0)
+        audio = json.loads(Path(result["otio"]).read_text())["tracks"]["children"][-1]
+        effect, = audio["children"][1]["effects"]
+        self.assertEqual(effect["metadata"]["Resolve_OTIO"]["Parameters"][0]["Parameter Value"], -7)
+
     def test_auto_open_upgrades_only_speech_but_exact_restore_preserves_old_recipe(self):
         with patch("tachie_motion.web.production_history.OPEN_REVISION", None):
             old = export_production(self.project, str(self.root), link="create")

@@ -51,6 +51,7 @@ These decisions are carried from product planning. Changes require an explicit p
 | D41 | 利用者指定により制作JSONに書き出し先を保存し、制作画面で保存ショートカットに対応する。 |
 | D42 | 利用者指定によりD38の制作v5を「セリフ」と呼び、設定を独立タブに集約する。ファイル選択の開始場所は用途ごとに記憶する。 |
 | D43 | 利用者指定でD37に瞬き時間の自動反映を追加し、キャラごとに初期値へ戻せるようにする。初期の間隔を延ばす要望に対する実装値は平均6秒・初回3秒。明示的に保存した値と過去の制作JSONは維持する。 |
+| D44 | 利用者承認（#90）。Resolve の固定クリップ音量を配置ごとに保持し、open の判定と出力 OTIO の音声クリップに適用する。MOV の PCM は原音を保ち、コンプレッサーと EQ は Resolve で調整する。 |
 
 ## Unresolved decisions / validation
 

@@ -16,6 +16,7 @@ class AudioClip:
     path: str
     offset: Fraction
     track: int
+    volume_db: float | None = 0  # None means the edit cannot be represented as fixed gain.
 
 
 def track_summary(number, name, count):
@@ -91,6 +92,10 @@ def import_rows(clips, end, fps, inspect_wav, *, include_track=False):
                 raise ValueError(f"A{clip.track} の「{name}」を確認できません。元のPCM WAVの場所と形式を確認してください。") from exc
         wav = inspected[clip.path]
         row = dict(wavPath=clip.path, wav=wav, waitAfter=wait is not None, waitSecondsOverride=wait)
+        if clip.volume_db is None:
+            row["volumeSkipped"] = True
+        elif clip.volume_db:
+            row["clipVolumeDb"] = clip.volume_db
         if include_track:
             row["track"] = clip.track
         pcm = Fraction(wav["samples"], wav["sample_rate"])

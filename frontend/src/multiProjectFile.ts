@@ -24,6 +24,8 @@ export type SharedProjectWav = {
   timelineStart?: number;
   /** Original WAV in/out, expressed in the imported timeline's frames. */
   sourceRange?: { start: number; duration: number; rate: Fps };
+  /** Fixed Resolve gain for this occurrence, independent of the source WAV. */
+  clipVolumeDb?: number;
   speakerId: string | null;
   /** Preserve deliberate speaker selections across later automatic inference. */
   speakerManual: boolean;
@@ -164,6 +166,7 @@ function assertProject(value: unknown): asserts value is NextProjectFile {
     fields(raw, ["id", "wavPath", "wav", "speakerId", "speakerManual",
       "waitAfter", "waitSecondsOverride",
       ...(record(raw) && Object.hasOwn(raw, "timelineStart") ? ["timelineStart"] : []),
+      ...(record(raw) && Object.hasOwn(raw, "clipVolumeDb") ? ["clipVolumeDb"] : []),
       ...(record(raw) && Object.hasOwn(raw, "sourceRange") ? ["sourceRange"] : [])]);
     if (!stableId(raw.id) || wavIds.has(raw.id) || !absolutePath(raw.wavPath) ||
         typeof raw.speakerManual !== "boolean" ||
@@ -173,6 +176,11 @@ function assertProject(value: unknown): asserts value is NextProjectFile {
       throw new Error("共通WAVのID・参照・待機設定が不正です");
     }
     assertWavData(raw.wav);
+    if (Object.hasOwn(raw, "clipVolumeDb") &&
+        (typeof raw.clipVolumeDb !== "number" || !Number.isFinite(raw.clipVolumeDb) ||
+          raw.clipVolumeDb < -100 || raw.clipVolumeDb > 30)) {
+      throw new Error("クリップ音量は −100 ～ +30 dB の数値で指定してください。");
+    }
     if (Object.hasOwn(raw, "sourceRange")) {
       fields(raw.sourceRange, ["start", "duration", "rate"]);
       const { start, duration, rate } = raw.sourceRange;

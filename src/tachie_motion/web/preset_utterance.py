@@ -127,6 +127,7 @@ def export_preset_utterance(
     timeline_changes: list[dict] | None = None,
     protect_otio_references: bool = False,
     include_audio: bool = True, scale_divisor: int = 1, smooth_open: bool = True,
+    clip_volume_db: float = 0,
     progress: tuple[ExportProgress, str] | None = None,
 ):
     """Generate a preset-backed PCM MOV with optional OTIO for callers that need it.
@@ -182,7 +183,7 @@ def export_preset_utterance(
     six = (validate_aiueo_mouth(psd, base, aiueo_mouth, mouth_groups)
            if mode == "aiueo" else None)
     check_cancel()
-    schedule = analyze_wav(wav, fps=fps)
+    schedule = analyze_wav(wav, fps=fps, clip_volume_db=clip_volume_db)
     changes = validate_timeline_changes(timeline_changes, samples=schedule.sample_count)
     report("WAV・フレーム構成を解析中", 12)
     if source_identity is not None:

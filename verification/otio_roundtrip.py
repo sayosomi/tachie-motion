@@ -18,6 +18,25 @@ from tachie_motion.timeline.otio_json import build_single_utterance, write_otio
 
 
 class OfficialOtioRoundtrip(unittest.TestCase):
+    def test_resolve_clip_gain_survives_official_roundtrip_on_audio_only(self):
+        from tachie_motion.timeline.production import production_timeline
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            mov = folder / "speaker.mov"
+            mov.touch()
+            row = dict(id="0", speakerId="a", wavPath=str(folder / "source.wav"),
+                       wav=dict(samples=48000, sample_rate=48000), clipVolumeDb=-8.2)
+            doc = production_timeline("gain", 30, [dict(id="a", name="voice")], [row],
+                                      {("a", "0"): mov}, {}, folder, folder, include_unassigned=True)
+            timeline = otio.adapters.read_from_string(json.dumps(doc), "otio_json")
+            video, audio = otio.adapters.read_from_string(
+                otio.adapters.write_to_string(timeline, "otio_json"), "otio_json").tracks
+            self.assertEqual(len(video[0].effects), 0)
+            effect, = audio[0].effects
+            self.assertEqual(effect.effect_name, "Resolve Effect")
+            meta = effect.metadata["Resolve_OTIO"]
+            self.assertEqual(meta["Parameters"][0]["Parameter Value"], -8.2)
+
     def test_native_otio_deserializes_and_preserves_tracks_urls_and_time(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

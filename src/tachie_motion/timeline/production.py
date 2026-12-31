@@ -2,6 +2,7 @@
 from fractions import Fraction
 from pathlib import Path
 
+from .clip_volume import volume_effect
 from .placement import plan
 from .otio_json import _clip, _range, _time, _track
 
@@ -38,6 +39,8 @@ def _audio_clip(track, row, source, target, fps):
     samples, rate = row["wav"]["samples"], row["wav"]["sample_rate"]
     start, count, scale = speech_range(row, fps)
     clip = _reference(source, target, samples, rate)
+    if row.get("clipVolumeDb", 0):
+        clip["effects"] = [volume_effect(row["clipVolumeDb"])]
     track["children"].append(clip)
     # Never extend an audio reference beyond the actual PCM. A shorter
     # edit only sets the out point in OTIO, leaving the MOV intact.

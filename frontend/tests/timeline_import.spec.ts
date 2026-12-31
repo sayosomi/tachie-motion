@@ -15,10 +15,14 @@ async function attach(page: Page, path: string) {
     media_references: { main: { OTIO_SCHEMA: "ExternalReference.1", target_url: path, available_range: range(0, 24) } },
   };
   const gap = { OTIO_SCHEMA: "Gap.1", source_range: range(0, 3) };
+  const gain = (frames: object) => ({ ...clip, effects: [{ OTIO_SCHEMA: "Effect.1", metadata: {
+    Resolve_OTIO: { "Effect Name": "Fairlight Clip Volume and Fades", Enabled: true,
+      Parameters: [{ "Parameter ID": "volume", "Parameter Value": 6.5, "Key Frames": frames }] },
+  } }] });
   const timeline = {
     OTIO_SCHEMA: "Timeline.1", global_start_time: time(86400),
     tracks: { OTIO_SCHEMA: "Stack.1", children: [
-      { OTIO_SCHEMA: "Track.1", kind: "Audio", children: [gap, clip, gap, clip] },
+      { OTIO_SCHEMA: "Track.1", kind: "Audio", children: [gap, gain({}), gap, gain({0: 2})] },
     ] },
   };
   await page.getByLabel("Resolveタイムライン").setInputFiles({
@@ -50,6 +54,9 @@ test("real OTIO API, cancel, missing WAV, trimmed playback, repeat, v5 restore",
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("24 fps");
     await expect(dialog).toContainText("0.250 – 0.875");
+    await expect(dialog.locator("tbody tr").first()).toContainText("+6.5 dB");
+    await expect(dialog.locator("tbody tr").last()).toContainText("対象外");
+    await expect(dialog.getByRole("alert")).toContainText("1 件は 0 dB");
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     expect(await save(page)).toEqual(original);
@@ -72,15 +79,18 @@ test("real OTIO API, cancel, missing WAV, trimmed playback, repeat, v5 restore",
     const result = await save(page);
     expect(result.fps).toBe(24);
     expect(result.openingWait).toEqual({enabled:true, secondsOverride:"0.125"});
-    expect(result.wavs[0]).toMatchObject({wavPath:path, speakerId:"a", waitSecondsOverride:"0.125",
+    expect(result.wavs[0]).toMatchObject({wavPath:path, speakerId:"a", clipVolumeDb:6.5, waitSecondsOverride:"0.125",
       sourceRange:{start:6,duration:15,rate:24}});
     expect(result.wavs[1].waitAfter).toBe(false);
+    expect(result.wavs[1]).not.toHaveProperty("clipVolumeDb");
+    expect(result.wavs[1]).not.toHaveProperty("volumeSkipped");
     expect(result.wavs[1].id).not.toEqual(result.wavs[0].id);
     expect(result.characters[0].animations[0].presetChanges[0].sample).toBe(19200);
     await page.unroute("**/api/wav");
     page.once("dialog", d => d.accept());
     await load(page, result);
     await expect(page.getByText("複数キャラ制作プロジェクトを読み込みました。")).toBeVisible();
+    await expect(page.getByText(/クリップ音量 \+6\.5 dB/)).toBeVisible();
     expect(await save(page)).toEqual(result);
   } finally { await rm(dir, { recursive:true, force:true }); }
 });

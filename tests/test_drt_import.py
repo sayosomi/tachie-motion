@@ -17,9 +17,12 @@ from tachie_motion.web.app import app
 from tachie_motion.web.service import describe_wav
 
 
-def drt(path, *, second=86424, duplicate=False, length=45, fps=24, item="Sm2TiAudioClip"):
+def drt(path, *, second=86424, duplicate=False, length=45, fps=24, item="Sm2TiAudioClip",
+        filters=("", "")):
     def clip(position, start):
+        effect = filters[0 if start else 1]
         return f"""<Element><{item}><Start>{position}</Start><Duration>12</Duration>
+            <EffectFiltersBA>{effect}</EffectFiltersBA>
             <In>{start}</In><MediaFilePath>{escape(str(path))}</MediaFilePath></{item}></Element>"""
     pool = f"""<Sm2MpFolder><Sm2Sequence DbId="abc">
         <MediaExtents>{struct.pack('<dd', 3600, length / fps).hex()}</MediaExtents>
@@ -78,6 +81,27 @@ class DrtTests(unittest.TestCase):
             source_range=first["sourceRange"]))
         with wave.open(BytesIO(response.content)) as sound:
             self.assertEqual(sound.readframes(48000), b"\x10\x00" * 24000)
+
+    def test_drt_gain_follows_each_occurrence_after_sort_and_trim(self):
+        # Resolve 21.2.2, +6 dB with independent pan, then -3 dB.
+        positive = ("0000000200000034800a1b087c4a0f085f1a0b0a091100000000000018404a004a004a004a00"
+                    "0a140890014a0f08601a0b0a09110000000000003140")
+        negative = "000000020000001e800a1b087c4a0f085f1a0b0a091100000000000008c04a004a004a004a00"
+        disabled = "0000000200000020800a1d087c10004a0f085f1a0b0a091100000000000010404a004a004a004a00"
+        neutral = "000000020000000f800a0c087c4a004a004a004a004a00"
+
+        def read(*filters):
+            return read_drt(drt(self.path, filters=filters), describe_wav, selected=[1])["wavs"]
+
+        rows = read(positive, negative)
+        self.assertEqual([(r["sourceRange"]["start"], r["clipVolumeDb"]) for r in rows],
+                         [(6, 6.0), (0, -3.0)])
+        self.assertEqual(read(disabled, neutral), read("", ""))
+        for row in read(negative[:-2], negative.replace("087c", "0880")):
+            self.assertTrue(row["volumeSkipped"])
+            self.assertNotIn("clipVolumeDb", row)
+        with self.assertRaisesRegex(ValueError, "音量"):
+            read(negative.replace("00000000000008c0", struct.pack("<d", float("nan")).hex()), "")
 
     def test_preview_rounds_both_source_boundaries_at_32_khz(self):
         with wave.open(str(self.path), "wb") as stream:
