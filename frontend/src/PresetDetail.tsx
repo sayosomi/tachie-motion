@@ -3,6 +3,9 @@ import PresetNameEditor from "./PresetNameEditor";
 import type { Layer } from "./LayerTree";
 import type { UnifiedPreset, AiueoKey } from "./presetModel";
 import { AIUEO_KEYS, AIUEO_LABELS, aiueoLayerRole, openLayerRole } from "./presetModel";
+import PngMotionEditor from "./PngMotionEditor";
+import PngMotionPreview from "./PngMotionPreview";
+import { renderLayerPreview } from "./renderLayerPreview";
 import PresetImagePreview from "./PresetImagePreview";
 import type { ThumbnailView } from "./thumbnailView";
 import MotionGroupSelector from "./MotionGroupSelector";
@@ -11,6 +14,8 @@ import { psdChoiceKind, psdParentPath, derivedEyeRadioGroupHides } from "./psdCh
 import { PreviewSourceChangedError, type BrowserPreviewRenderer } from "./useBrowserPreview";
 
 type Props = {
+  pngFolder?: boolean;
+  onPngMotionChange: (motion?: UnifiedPreset["pngMotion"]) => void;
   preset: UnifiedPreset;
   layers: Layer[];
   preview?: string;
@@ -48,7 +53,7 @@ type PreviewState = "base" | "closed" | "opened" | `aiueo-${AiueoKey}`
 type ShapePreview = { key: string; image?: string; error?: string };
 
 export default function PresetDetail({
-  preset, layers, preview, previewError, browserRenderer, sourceChanged = false,
+  pngFolder = false, onPngMotionChange, preset, layers, preview, previewError, browserRenderer, sourceChanged = false,
   previewLoading = false, verifySource = async () => {}, sourceIdentity = "",
   sourcePath, fingerprint, canvasWidth, canvasHeight, nameDraft,
   onNameDraftChange, onBack, onRename, onToggle, mouthGroups, eyeGroups,
@@ -105,7 +110,7 @@ export default function PresetDetail({
   // Base visibility must be editable for every PSD layer, including motion
   // targets. The motion tab is still scoped to explicitly assigned groups.
   const eligible = new Set(layers.filter((layer) =>
-    area === "motion" ? isMouthLayer(layer.path, selectedGroups) : true
+    area === "motion" ? isMouthLayer(layer.path, selectedGroups) : !preset.pngMotion?.paths.includes(layer.path)
   ).map((layer) => layer.path));
   const currentMotionShape = motionKind === "eyes" ? preset.eyes?.closed
     : roleMode === "open" ? preset.openMouth?.opened : preset.aiueoMouth?.[aiueoKey];
@@ -182,40 +187,14 @@ export default function PresetDetail({
       visible: closedRadioGroups.has(layer.path) ? false
         : editable.has(layer.path) ? (overrides.get(layer.path) === true) : layer.visible,
     }));
-    const legacy = () => {
-      void (async () => {
-        try {
-          await verifySource();
-          if (abort.signal.aborted) return;
-          const response = await fetch("/api/preset-preview", {
-            method: "POST", signal: abort.signal,
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              path: sourcePath, fingerprint, source_identity: sourceIdentity, layers: states,
-            }),
-          });
-          const result = await response.json() as { preview?: string; detail?: string };
-          if (!response.ok) throw new Error(result.detail || "口形プレビューを取得できません");
-          if (!result.preview) throw new Error("口形プレビューが空です");
-          if (!abort.signal.aborted) setShapePreview({ key: shapeKey, image: result.preview });
-        } catch (error) {
-          if (!abort.signal.aborted && !(error instanceof PreviewSourceChangedError))
-            setShapePreview({
-              key: shapeKey, error: error instanceof Error ? error.message : String(error),
-            });
-        }
-      })();
-    };
     setShapePreview(null);
-    if (browserRenderer) {
-      void browserRenderer.render(states).then((image) => {
-        if (!abort.signal.aborted) setShapePreview({ key: shapeKey, image });
-      }).catch((err: unknown) => {
-        if (!abort.signal.aborted && !(err instanceof PreviewSourceChangedError)) legacy();
-      });
-    } else {
-      legacy();
-    }
+    void renderLayerPreview({ browserRenderer, verifySource, sourcePath, fingerprint, sourceIdentity },
+      states, abort.signal).then(image => {
+      if (!abort.signal.aborted) setShapePreview({ key: shapeKey, image });
+    }).catch((error: unknown) => {
+      if (!abort.signal.aborted && !(error instanceof PreviewSourceChangedError))
+        setShapePreview({ key: shapeKey, error: error instanceof Error ? error.message : String(error) });
+    });
     return () => abort.abort();
   }, [shapeKey, browserRenderer, sourceChanged, previewLoading, verifySource,
     preset.mouthMotionEnabled, unconfiguredOpened, motionKind,
@@ -226,7 +205,7 @@ export default function PresetDetail({
     || !selectedGroups.length || (area === "motion" && !motionEnabled);
   const shownPreview = sourceChanged ? undefined :
     usingBasePreview ? preview : shapePreview?.key === shapeKey ? shapePreview.image : undefined;
-  const shownError = sourceChanged ? "PSDが変更されました。再読み込みしてください。" :
+  const shownError = sourceChanged ? "立ち絵が変更されました。再読み込みしてください。" :
     usingBasePreview ? previewError : shapePreview?.key === shapeKey ? shapePreview.error : undefined;
   const focusPaths = new Set((motionKind === "eyes" ? [
     ...(preset.eyes?.closed ?? []),
@@ -260,6 +239,7 @@ export default function PresetDetail({
           + Math.max(...focusBounds.map((item) => item.bbox[3]))) / (2 * canvasHeight))),
     }
     : undefined;
+  const visiblePngs = pngFolder ? layers.filter(layer => baseByPath.get(layer.path)).map(layer => layer.name) : [];
   const selectedLayer = layers.find((layer) => layer.path === selectedPath);
   const selectedBounds = selectedLayer?.bbox ?? [];
   const x1 = Math.max(0, Math.min(canvasWidth, selectedBounds[0] ?? 0));
@@ -310,6 +290,8 @@ export default function PresetDetail({
             nameCommitError.current = null;
             onNameDraftChange(value);
           }} onCommit={commitName} />
+        {pngFolder ? <PngMotionEditor key={preset.id} preset={preset} layers={layers}
+          onChange={onPngMotionChange} /> :
         <div className="preset-role-tabs preset-area-tabs" role="group" aria-label="編集区分">
           <button type="button" aria-pressed={area === "normal"}
             onClick={() => { setArea("normal"); setPreviewState("base"); setQuery(""); }}>
@@ -319,7 +301,7 @@ export default function PresetDetail({
             onClick={() => { setArea("motion"); selectMotion(motionKind); }}>
             可動レイヤー
           </button>
-        </div>
+        </div>}
         {area === "motion" && <>
           <div className="preset-motion-controls">
             <div className="preset-role-tabs preset-motion-tabs" role="tablist" aria-label="パーツ">
@@ -359,7 +341,7 @@ export default function PresetDetail({
                 ? onMouthGroupsChange : onEyeGroupsChange} />
           </div>}
         </>}
-        {(area === "normal" || (motionEnabled && selectedGroups.length > 0)) && <>
+        {(!preset.pngMotion || eligible.size > 0) && (area === "normal" || (motionEnabled && selectedGroups.length > 0)) && <>
         {area === "motion" && <p className="preset-motion-instruction">
           {motionKind === "eyes" ? "② 閉じた目のレイヤー"
             : roleMode === "open" ? "② 開いた口のレイヤー"
@@ -376,15 +358,15 @@ export default function PresetDetail({
         </button>}
         <div className="preset-role-tools">
           <input aria-label="レイヤー検索" value={query} onChange={(e) => setQuery(e.target.value)}
-            placeholder="レイヤー名・パスで検索" />
+            placeholder={pngFolder ? "PNGの名前で検索" : "レイヤー名・パスで検索"} />
         </div>
-        <div className="tree-tools">
+        {!pngFolder && <div className="tree-tools">
           <button type="button" className="secondary" onClick={() =>
             setExpanded(layers.filter((layer) => layer.kind === "group").map((layer) => layer.path))
           }>すべて開く</button>
           <button type="button" className="secondary" onClick={() => setExpanded([])}>すべて閉じる</button>
-        </div>
-        <div className="layer-list preset-layer-list" aria-label="プリセットのPSDレイヤー">
+        </div>}
+        <div className="layer-list preset-layer-list" aria-label={pngFolder ? "プリセットのPNG" : "プリセットのPSDレイヤー"}>
           {layers.filter((layer) => eligible.has(layer.path)
             && (!activeFilter || matches.has(layer.path))
             && visibleInTree(layer.path)).map((layer) => {
@@ -473,7 +455,14 @@ export default function PresetDetail({
       </section>
       <section className="panel preset-preview">
         <h2>プレビュー</h2>
-        {(area === "normal" || (motionEnabled && selectedGroups.length > 0))
+        {preset.pngMotion && !sourceChanged && !previewLoading ? <PngMotionPreview
+          key={JSON.stringify([preset.id, preset.base, preset.pngMotion.kind, preset.pngMotion.paths, sourcePath, fingerprint])}
+          preset={preset} layers={layers} motion={preset.pngMotion} image={shownPreview} error={shownError}
+          browserRenderer={browserRenderer} verifySource={verifySource} sourcePath={sourcePath}
+          fingerprint={fingerprint} sourceIdentity={sourceIdentity} onThumbnailSave={onThumbnailSave} /> : <>
+        {pngFolder ? <p className="hint preset-selected-summary" aria-live="polite">
+          {visiblePngs.length ? visiblePngs.join(" ＋ ") : "表示するPNGを選んでください。"}
+        </p> : (area === "normal" || (motionEnabled && selectedGroups.length > 0))
           && (selectedLayer || roleMode === "open" || motionKind === "eyes")
           && <p className="hint preset-selected-summary" aria-live="polite">
           {selectedLayer
@@ -481,17 +470,18 @@ export default function PresetDetail({
               (selectedHasBounds ? "" : "（位置情報なし）")
             : "レイヤー名で選択し、「選択位置へ」で拡大できます。"}
         </p>}
-        <PresetImagePreview image={shownPreview} alt={preset.name + " のプレビュー"}
+        <PresetImagePreview showFocusControls={!pngFolder} image={shownPreview} alt={preset.name + " のプレビュー"}
           error={shownError} focus={area === "motion" && !motionEnabled ? undefined : focus}
           focusLabel={motionKind === "eyes" && area === "motion" ? "目元へ" : "口元へ"}
           selectedFocus={selectedFocus}
           onThumbnailSave={usingBasePreview && !sourceChanged && !previewLoading
             ? onThumbnailSave : undefined} />
+        </>}
         {area === "motion" && motionEnabled && selectedGroups.length > 0 &&
           motionKind === "mouth" && unconfiguredOpened &&
           preset.mouthMotionEnabled !== false
           && !sourceChanged && <p className="hint warning">口のopenを指定してください</p>}
-        {(area === "normal" || motionEnabled) &&
+        {!pngFolder && (area === "normal" || motionEnabled) &&
           <p className="hint">全体表示と{area === "motion" && motionKind === "eyes" ? "目元" : "口元"}の拡大を切り替えられます。拡大時はドラッグで移動できます。</p>}
       </section>
     </div>

@@ -68,7 +68,7 @@ def confirm_archive(link, fold=False):
     intro = "映像と音声を複合クリップにまとめ、" if fold else ""
     message = (f"{intro}{link.path.stem} 全体の生成MOV {len(link.files)}本（{size/1e6:.1f} MB）を"
                f"ゴミ箱に移しますか？\n{link.path.parent}\n\n他の作品で使用中の同じ素材もオフラインになります。"
-               "元PSD・WAV・LABとOTIOは保管してください。")
+               "元の立ち絵（PSDまたはPNGフォルダ）・WAV・LABとOTIOは保管してください。")
     return dialog(message, True)
 
 

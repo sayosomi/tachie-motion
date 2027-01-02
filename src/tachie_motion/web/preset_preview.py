@@ -12,7 +12,7 @@ from tachie_motion.psd.visibility import parse_index_path, resolve_layer
 from tachie_motion.web.preview_frame import (
     file_identity, prepare_updated, preview_lock, publish,
 )
-from tachie_motion.web.service import load_psd, local_file, thumbnail
+from tachie_motion.web.service import character_source, load_psd, thumbnail
 
 
 # Six PNG data URIs remain in the exact-state LRU. A separate, bounded
@@ -23,9 +23,9 @@ _preview_lock = preview_lock
 
 def psd_snapshot_token(raw: str) -> str:
     """A lightweight change detector, not a persistent PSD identity."""
-    source = local_file(raw, ".psd")
-    meta = source.stat()
-    return f"{meta.st_size}:{meta.st_mtime_ns}"
+    source = character_source(raw)
+    identity = file_identity(source)
+    return f"{identity[3]}:{identity[4]}"
 
 
 def _file_identity(source: Path) -> tuple[int, int, int, int, int]:
@@ -72,7 +72,7 @@ def preview_base_preset(
     """
     if not isinstance(token, str) or not token:
         raise ValueError("PSD fingerprint required")
-    source = local_file(raw, ".psd")
+    source = character_source(raw)
     identity = _file_identity(source)
     if f"{identity[3]}:{identity[4]}" != token:
         raise ValueError("PSD has changed; reload it before editing presets")

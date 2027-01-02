@@ -260,7 +260,19 @@ class WebApiTests(unittest.TestCase):
                         "Host": "example-node.my-tailnet.ts.net"
                     }).status_code, 400,
                 )
-                loopback = TestClient(module.app, base_url="http://127.0.0.1:8765")
+                folder = {"path": str(self.root)}
+                Image.new("RGBA", (4, 4)).save(self.root / "pose.png")
+                remote = client.post("/api/psd", json=folder, headers={"Origin": tailnet})
+                self.assertEqual(remote.status_code, 400)
+                self.assertIn("ローカル画面", remote.json()["detail"])
+                loopback = TestClient(module.app, base_url="http://127.0.0.1:8765",
+                                      client=("127.0.0.1", 50000))
+                self.assertEqual(loopback.post(
+                    "/api/psd", json=folder, headers={"Origin": tailnet},
+                ).status_code, 400)
+                self.assertEqual(loopback.post(
+                    "/api/psd", json=folder, headers={"Origin": "http://127.0.0.1:8765"},
+                ).status_code, 200)
                 self.assertEqual(loopback.post(
                     "/api/psd", json=payload,
                     headers={"Origin": "http://127.0.0.1:8765"},

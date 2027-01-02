@@ -143,7 +143,7 @@ export default function ProductionSettings({ project, busy, setProject, edit }: 
           <button type="button" className="secondary" disabled={busy}
             aria-label={"キャラ登録を削除: " + character.id}
             onClick={() => {
-              if (window.confirm("このキャラの演出設定を削除しますか？参照するWAVの話者は「キャラなし」になります。元PSD・JSONは削除しません。")) {
+              if (window.confirm("このキャラの演出設定を削除しますか？参照するWAVの話者は「キャラなし」になります。元の立ち絵・JSONは削除しません。")) {
                 edit(removeProductionCharacter(project, character.id));
               }
             }}>登録を削除</button>

@@ -7,6 +7,7 @@ import stat
 
 from tachie_motion.lipsync.open_mouth import OPEN_REVISION
 from tachie_motion.psd.pose_cache import PoseCache
+from .png_folder import folder_digest
 from .production_publish import ProductionPublication
 from .selective_attestation import authenticated_timeline, sign_timeline
 from .selective_recipe import digest_regular_file
@@ -26,6 +27,10 @@ def read_signed_timeline(path):
     if authenticated_timeline(doc):
         return doc
     return {}
+
+
+def _source_digest(path):
+    return folder_digest(path) if path.is_dir() else digest_regular_file(path)
 
 
 def _recipe_key(recipe):
@@ -55,7 +60,7 @@ class ProductionHistory:
     def source(self, path):
         path = Path(path)
         if path not in self.sources:
-            self.sources[path] = digest_regular_file(path)
+            self.sources[path] = _source_digest(path)
         return self.sources[path].sha256
 
     def open_revision(self, recipe):
@@ -109,6 +114,9 @@ class ProductionHistory:
         sign_timeline(doc)
 
     def verify(self):
-        for path, expected in (*self.sources.items(), *self.checked.items()):
+        for path, expected in self.sources.items():
+            if _source_digest(path) != expected:
+                raise ValueError("書き出し中に素材が変更されました。")
+        for path, expected in self.checked.items():
             if digest_regular_file(path) != expected:
                 raise ValueError("書き出し中に素材またはMOVが変更されました。")

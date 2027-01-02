@@ -36,10 +36,14 @@ function BatchEditor({ project, ids, disabled, onEdit }: Props) {
   const [value, setValue] = useState("");
   const [seconds, setSeconds] = useState("");
   const character = project.characters.find(c => c.id === target);
-  const options = project.characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>);
+  const pngTalk = character?.profile.collection.items.some(p => p.pngMotion?.kind === "talk");
+  const canSpeak = (c: NextProjectFile["characters"][number]) =>
+    c.profile.collection.items.some(p => p.mouthMotionEnabled !== false);
+  const options = project.characters.map(c =>
+    <option key={c.id} value={c.id} disabled={field === "lip" && !canSpeak(c)}>{c.name}</option>);
   const [labResult, setLabResult] = useState<{ rows: NextProjectFile["wavs"]; message: string }>();
   const labStatus = labResult?.rows === project.wavs ? labResult.message : "LAB確認中…";
-  const needsLab = open && field === "lip" && value === "aiueo";
+  const needsLab = open && field === "lip" && value === "aiueo" && !!character && canSpeak(character) && !pngTalk;
   // The editor remounts when the selected IDs or their order change.
   useEffect(() => {
     if (!needsLab) { setLabResult(undefined); return; }
@@ -68,7 +72,7 @@ function BatchEditor({ project, ids, disabled, onEdit }: Props) {
     if (field === "wait") return { field, enabled: value !== "off", seconds: value === "custom" ? seconds : null };
     if (!character) return;
     if (field === "preset") return { field, characterId: target, presetId: value };
-    if (field === "lip") return { field, characterId: target, mode: value === "auto" ? null : value as LipMode };
+    if (field === "lip" && canSpeak(character)) return { field, characterId: target, mode: value === "auto" ? null : value as LipMode };
   }
   const patch = change();
   function close() {
@@ -90,7 +94,7 @@ function BatchEditor({ project, ids, disabled, onEdit }: Props) {
           <option value="">変更項目を選択</option>
           <option value="speaker">話者</option>
           <option value="preset" disabled={!options.length}>初期プリセット</option>
-          <option value="lip" disabled={!options.length}>口パク</option>
+          <option value="lip" disabled={!project.characters.some(canSpeak)}>口パク</option>
           {!isTimeline(project) && <option value="wait">セリフ後の待機</option>}
         </select>
         {field === "speaker" && <select aria-label="変更後の話者" value={value} onChange={e => setValue(e.target.value)}>
@@ -106,10 +110,11 @@ function BatchEditor({ project, ids, disabled, onEdit }: Props) {
             <option value="">表情を選択</option>
             {character.profile.collection.items.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>}
-        {character && field === "lip" && <>
+        {character && field === "lip" && canSpeak(character) && <>
           <select aria-label="変更後の口パク" value={value} onChange={e => setValue(e.target.value)}>
-            <option value="">方式を選択</option><option value="auto">自動（LAB判定）</option>
-            <option value="none">なし</option><option value="open">open</option><option value="aiueo">aiueo</option>
+            <option value="">方式を選択</option><option value="auto">{pngTalk ? "自動（おしゃべり）" : "自動（LAB判定）"}</option>
+            <option value="none">なし</option>
+            {!pngTalk && <><option value="open">open</option><option value="aiueo">aiueo</option></>}
           </select>
           <small>{needsLab && labStatus || "聞き手の間は設定を保持し、口パクしません"}</small>
         </>}

@@ -22,7 +22,7 @@ def validate_timeline_changes(raw: object, *, samples: int) -> tuple[dict, ...]:
     previous = 0
     result: list[dict] = []
     for point in raw:
-        if type(point) is not dict or set(point) != _FIELDS:
+        if type(point) is not dict or set(point) not in (_FIELDS, _FIELDS | {"png_motion"}):
             raise ValueError("Malformed preset change-point fields")
         sample, preset_id = point["sample"], point["preset_id"]
         if type(sample) is not int or not previous < sample < samples:
@@ -43,6 +43,8 @@ def validate_timeline_changes(raw: object, *, samples: int) -> tuple[dict, ...]:
             raise ValueError("Invalid change-point eyes")
         if point["blink_timing"] is not None and type(point["blink_timing"]) is not dict:
             raise ValueError("Invalid change-point blink timing")
+        if "png_motion" in point and type(point["png_motion"]) is not dict:
+            raise ValueError("Invalid PNG motion")
         result.append(point)
         previous = sample
     return tuple(result)

@@ -7,6 +7,7 @@ import type { WavData } from "./utteranceItems";
 import { assertPresetChangePoints } from "./presetChangePoints";
 
 export type PsdInspection = {
+  source_kind?: "png_folder";
   fingerprint: string;
   layers: Layer[];
 };
@@ -39,7 +40,7 @@ export async function inspectProjectSources(
         result.layers.some((layer, i) => layer.path !== source.layerPaths[i])) {
       throw new Error("PSDの内容またはレイヤー構造が保存時と一致しません");
     }
-    validateCharacterProfileOpenTargets(project.character, result.layers);
+    validateCharacterProfileOpenTargets(project.character, result.layers, result.source_kind === "png_folder");
     psd = result;
   } catch (error) {
     problems.push({ kind: "psd", key: "psd", path: psdPath,

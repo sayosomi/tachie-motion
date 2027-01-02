@@ -1,3 +1,4 @@
+import { validatePngMotion } from "./pngMotion";
 import type { Layer } from "./LayerTree";
 import type { Presets, UnifiedPreset, Visibility } from "./presetModel";
 import { AIUEO_KEYS } from "./presetModel";
@@ -68,7 +69,7 @@ function paired(value: unknown, keys: string[], allowed: Set<string>): Record<st
 }
 
 function preset(value: unknown, allowed: Set<string>): UnifiedPreset {
-  fields(value, ["id", "name", "base", "blinkEnabled"], ["openMouth", "aiueoMouth", "eyes", "mouthMotionEnabled", "thumbnail"]);
+  fields(value, ["id", "name", "base", "blinkEnabled"], ["openMouth", "aiueoMouth", "eyes", "mouthMotionEnabled", "thumbnail", "pngMotion"]);
   // Preset IDs are opaque stable identifiers, not necessarily UUIDs.
   // Reject Object.prototype property names because UI state indexes drafts
   // and previews by ID using ordinary JavaScript records.
@@ -111,7 +112,9 @@ function preset(value: unknown, allowed: Set<string>): UnifiedPreset {
       throw new Error("キャラクター設定JSONの閉じ目に明示選択がありません");
     }
   }
-  return value as unknown as UnifiedPreset;
+  const parsed = value as unknown as UnifiedPreset;
+  validatePngMotion(parsed);
+  return parsed;
 }
 
 export function parseCharacterProfile(text: string): CharacterProfile {
@@ -186,7 +189,10 @@ export function serializeCharacterProfile(
  * kinds only become available after /api/psd re-reads the source. A group is
  * allowed in the base visibility map, never as a mouth-shape target.
  */
-export function validateCharacterProfileOpenTargets(profile: CharacterProfile, layers: Layer[]): void {
+export function validateCharacterProfileOpenTargets(profile: CharacterProfile, layers: Layer[], pngFolder?: boolean): void {
+  if (pngFolder === false && profile.collection.items.some(p => p.pngMotion)) {
+    throw new Error("PNGの切り替えにはPNGフォルダが必要です。");
+  }
   if (!validMotionGroups(profile.collection, layers)) {
     throw new Error("キャラクター設定JSONの動作対象グループが不正です。編集内容は保持しています。");
   }

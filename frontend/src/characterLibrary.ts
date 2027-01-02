@@ -12,7 +12,7 @@ export const LIBRARY_BYTES = 32_000_000;
 
 export function profileFromDraft(group: CharacterDraftGroup): CharacterProfile {
   const draft = group.draft;
-  if (!draft) throw new Error(`「${group.name}」のPSDを読み込んでください`);
+  if (!draft) throw new Error(`「${group.name}」の立ち絵を読み込んでください`);
   const { collection, nameDrafts, path, fingerprint } = draft;
   if (collection.items.some(p => Object.hasOwn(nameDrafts, p.id) && nameDrafts[p.id] !== p.name)) {
     throw new Error(`「${group.name}」のプリセット名を確定してください`);
@@ -30,12 +30,15 @@ export async function verifyProfile(profile: CharacterProfile) {
   const result = await fetch("/api/psd", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, include_preview: false }),
   });
-  if (!result.ok) throw new Error("元PSDを開けません。ファイルの場所を確認してください。");
-  const { layers, fingerprint } = await result.json() as { layers: Layer[]; fingerprint: string };
+  if (!result.ok) throw new Error("元PSDまたはPNGフォルダを開けません。場所と内容を確認してください。");
+  const { layers, fingerprint, source_kind } = await result.json() as {
+    layers: Layer[]; fingerprint: string; source_kind?: "png_folder";
+  };
   if (!matchesCharacterProfileSource(profile, path, fingerprint, layers)) {
-    throw new Error("PSDの内容またはレイヤー構造が保存時と一致しません。編集内容は保持しています。");
+    const label = source_kind === "png_folder" ? "PNGフォルダ" : "PSD";
+    throw new Error(label + "の内容またはレイヤー構造が保存時と一致しません。編集内容は保持しています。");
   }
-  validateCharacterProfileOpenTargets(profile, layers);
+  validateCharacterProfileOpenTargets(profile, layers, source_kind === "png_folder");
 }
 
 function draftFromProfile(profile: CharacterProfile): PresetDraft {

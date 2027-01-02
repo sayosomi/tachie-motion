@@ -40,7 +40,9 @@ export default function ProductionWavEditor({ active, speakers, project, disable
   const end = range && current ? Math.min(current.wav.samples,
     Math.round((range.start + range.duration) * current.wav.sample_rate / range.rate)) : current?.wav.samples ?? 0;
 
-  const lab = useProductionLab(active && current?.speakerId ? current : undefined);
+  const hasMouthMotion = focused?.profile.collection.items.some(preset => preset.mouthMotionEnabled !== false);
+  const pngTalk = focused?.profile.collection.items.some(preset => preset.pngMotion?.kind === "talk");
+  const lab = useProductionLab(active && !pngTalk && hasMouthMotion && current?.speakerId === focused?.id ? current : undefined);
 
   function setWaitPreset(charId: string, wavId: string, presetId: string) {
     onEdit({
@@ -87,22 +89,28 @@ export default function ProductionWavEditor({ active, speakers, project, disable
           <div className="input-row">
             <label>口パク方式
               <select aria-label={"口パク: " + character.id}
-                value={current.speakerId === character.id ?
+                value={current.speakerId === character.id && hasMouthMotion ?
                   animation.lipModeOverride ?? "auto" : "none"}
-                disabled={disabled || current.speakerId !== character.id}
+                disabled={disabled || !hasMouthMotion || current.speakerId !== character.id}
                 onChange={(event) => onEdit(changeAnimation(
                   project, character.id, current.id, (old) => ({
                     ...old, lipModeOverride: event.target.value === "auto" ? null :
                       event.target.value as NonNullable<CharacterWavAnimation["lipModeOverride"]>,
                   })))}>
-                <option value="auto">自動（LAB判定）</option>
+                <option value="auto">{pngTalk ? "自動（おしゃべり）" : "自動（LAB判定）"}</option>
                 <option value="none">なし</option>
-                <option value="open">open</option>
-                <option value="aiueo" disabled={lab?.status !== "valid"}>aiueo</option>
+                {(!pngTalk || animation.lipModeOverride === "open") &&
+                  <option value="open">{pngTalk ? "おしゃべり" : "open"}</option>}
+                {(!pngTalk || animation.lipModeOverride === "aiueo") &&
+                  <option value="aiueo" disabled={pngTalk || lab?.status !== "valid"}>aiueo</option>}
               </select>
             </label>
             {current.speakerId === character.id && <small>
-              {!lab ? "LAB確認中…" : lab.status === "valid" ? "LABあり · 自動時はaiueo" :
+              {!hasMouthMotion ? "すべてのプリセットで口パクがオフです" :
+                pngTalk ? (animation.lipModeOverride === "aiueo" ? "PNGは自動か「なし」を選んでください" :
+                  animation.lipModeOverride === "none" ? "おしゃべりは停止し、ループは再生します" :
+                  "おしゃべり設定のあるプリセットだけ、声が続く間に一定の間隔で動きます") :
+                !lab ? "LAB確認中…" : lab.status === "valid" ? "LABあり · 自動時はaiueo" :
                 lab.status === "missing" ? "LABなし · 自動時はopen" :
                 lab.status === "invalid" ? "LABが不正です · " + (lab.reason ?? "") : "LABを確認できません"}
             </small>}

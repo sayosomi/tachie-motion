@@ -18,11 +18,12 @@ from .selective_recipe import digest_regular_file
 from .production_publish import clean_stage
 from .production_history import ProductionHistory
 from .production_wait import render_wait
+from .png_motion import validate_png_preset
 from .atomic_rename import rename_noreplace
 from .preview_frame import file_identity
 from .preset_preview import psd_snapshot_token
 from .preset_utterance import export_preset_utterance
-from .service import describe_wav, describe_wav_lab, local_file
+from .service import character_source, describe_wav, describe_wav_lab, local_file
 from .solo_output import validate_media_basename
 
 
@@ -56,6 +57,12 @@ def _pose(preset, mode, collection, fps):
             timing[key + "_frames"] = (config[key + "Ms"] * fps + 500) // 1000
     if preset.get("mouthMotionEnabled") is False:
         mode = "none"
+    if motion := preset.get("pngMotion"):
+        pose = dict(layers=preset["base"], mouth=None, aiueo_mouth=None, mode="none",
+                    blink_enabled=False, eyes=None, blink_timing=None)
+        if motion["kind"] == "loop" or mode == "talk":
+            pose["png_motion"] = motion
+        return pose
     if mode in ("open", "aiueo") and not preset.get(
             "openMouth" if mode == "open" else "aiueoMouth"):
         raise ValueError(f"「{preset['name']}」の{mode}口形が未設定です。口形を設定するか口パクを「なし」にしてください。")
@@ -72,6 +79,11 @@ def _movie(row, animation, speaker, collection, presets, source, fps, divisor, n
     used = [animation["presetId"], *(point["presetId"] for point in animation["presetChanges"])]
     if all(presets[key].get("mouthMotionEnabled") is False for key in used):
         mode = "none"
+    png_talk = any(presets[key].get("pngMotion", {}).get("kind") == "talk" for key in used)
+    if png_talk and mode != "none":
+        if mode not in (None, "open"):
+            raise ValueError("PNGのおしゃべりは口パク方式を「自動」か「なし」にしてください。")
+        mode = "talk"
     lab_id = None
     if mode in (None, "aiueo"):
         lab = describe_wav_lab(wav, identity)
@@ -86,13 +98,13 @@ def _movie(row, animation, speaker, collection, presets, source, fps, divisor, n
                     **_pose(presets[p["presetId"]], mode, collection, fps))
                for p in animation["presetChanges"]]
     payload = dict(
-        psd_path=local_file(source["path"], ".psd"), fingerprint=source["fingerprint"],
+        psd_path=character_source(source["path"]), fingerprint=source["fingerprint"],
         wav=local_file(wav, ".wav"), source_identity=identity, fps=fps,
         otio=None, include_audio=speaker, scale_divisor=divisor, timeline_changes=changes,
         mouth_groups=groups.get("mouth"), eye_groups=groups.get("eyes"),
         lab_source_identity=lab_id, **initial)
-    # Only open depends on gain. Keep old recipe keys for unity and for listeners.
-    if mode == "open" and row.get("clipVolumeDb", 0):
+    # Only volume-driven modes depend on gain. Keep old recipe keys at unity.
+    if mode in ("open", "talk") and row.get("clipVolumeDb", 0):
         payload["clip_volume_db"] = float(row["clipVolumeDb"])
     settings = dict(payload)
     if mode == "none":
@@ -133,9 +145,9 @@ def _check_sources(rows, cast, labs):
     identities = {}
     for character in cast:
         source = character["profile"]["source"]
-        identities[character["id"]] = file_identity(local_file(source["path"], ".psd"))
+        identities[character["id"]] = file_identity(character_source(source["path"]))
         if psd_snapshot_token(source["path"]) != source["fingerprint"]:
-            raise ValueError(f"「{character['name']}」のPSDが変更されました")
+            raise ValueError(f"「{character['name']}」の立ち絵が変更されました")
     return identities
 
 
@@ -197,7 +209,10 @@ def _render(project, history, title, character_id, fresh, linked, exact, trash):
         if default_id not in presets:
             raise ValueError("既定の表情がありません")
         groups = collection.get("motionGroups", {})
-        psd = local_file(source["path"], ".psd")
+        psd = character_source(source["path"])
+        is_folder = psd.is_dir()
+        for preset in presets.values():
+            validate_png_preset(preset, is_folder)
         wait_slots = {}
         for key, (frames, _) in waits.items():
             override = (character["openingWaitPresetId"] if key is None
@@ -254,7 +269,7 @@ def _render(project, history, title, character_id, fresh, linked, exact, trash):
         if linked and history.checked[stage / target.name].size > 128 * 1024 * 1024:
             raise ValueError("連携OTIOが上限を超えます。")
     if original != _check_sources(rows, cast, labs):
-        raise ValueError("書き出し中にPSDが差し替えられました")
+        raise ValueError("書き出し中に立ち絵が差し替えられました")
     history.verify()
     if trash:
         return resolve_link.move_verified(history.link, history.checked, trash)

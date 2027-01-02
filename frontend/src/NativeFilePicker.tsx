@@ -2,6 +2,7 @@ import FinderDrop, { dropMetadata } from "./FinderDrop";
 import { useEffect, useRef, useState } from "react";
 
 export type PickerKind = "psd" | "wav" | "output_dir";
+type SelectionKind = PickerKind | "png_folder";
 type Props = {
   id: string;
   kind: PickerKind;
@@ -22,9 +23,9 @@ type Props = {
 };
 
 const PICKER = "http://127.0.0.1:8766";
-const recentDirectoryKey = (kind: PickerKind) => "tachie-motion.picker-dir.v1." + kind;
+const recentDirectoryKey = (kind: SelectionKind) => "tachie-motion.picker-dir.v1." + kind;
 
-function lastDirectory(kind: PickerKind): string | undefined {
+function lastDirectory(kind: SelectionKind): string | undefined {
   try {
     const stored = localStorage.getItem(recentDirectoryKey(kind));
     return stored && stored.startsWith("/") && stored.length <= 4096 ? stored : undefined;
@@ -33,7 +34,7 @@ function lastDirectory(kind: PickerKind): string | undefined {
   }
 }
 
-function rememberDirectory(kind: PickerKind, selectedPath: string) {
+function rememberDirectory(kind: SelectionKind, selectedPath: string) {
   const trimmed = selectedPath.replace(/\/+$/, "") || "/";
   const directory = kind === "output_dir" ? trimmed :
     trimmed.slice(0, trimmed.lastIndexOf("/")) || "/";
@@ -68,7 +69,7 @@ export default function NativeFilePicker({
   }, []);
 
   const running = useRef(false);
-  async function choose(files?: File[]) {
+  async function choose(files?: File[], selection: SelectionKind = kind) {
     if (disabled || running.current) return;
     if (!localEditor || !available) {
       setPickerError("ドロップにはMac専用ランチャーが必要です。");
@@ -85,7 +86,7 @@ export default function NativeFilePicker({
         method: "POST", mode: "cors",
         headers: { "Content-Type": "application/json", "X-Tachie-Picker": "1" },
         body: JSON.stringify(files ? { kind, files: dropMetadata(files, kind) } :
-          { kind, initial_dir: lastDirectory(kind), ...(multiple ? { multiple: true } : {}) }),
+          { kind: selection, initial_dir: lastDirectory(selection), ...(multiple ? { multiple: true } : {}) }),
       });
       const answer = await response.json() as {
         status?: "selected" | "cancelled"; path?: string; paths?: string[]; detail?: string;
@@ -108,9 +109,10 @@ export default function NativeFilePicker({
       } else {
         if (!answer.path) throw new Error("ファイル選択の応答が不正です");
         // Rejected PSD switches must retain the previously remembered directory.
-        const accepted = await onSelected(answer.path);
+        const chosen = selection === "png_folder" ? answer.path.replace(/\/+$/, "") || "/" : answer.path;
+        const accepted = await onSelected(chosen);
         if (accepted === false) return;
-        rememberDirectory(kind, answer.path);
+        rememberDirectory(selection, chosen);
       }
     } catch (err) {
       setPickerError(err instanceof Error ? err.message : String(err));
@@ -126,8 +128,11 @@ export default function NativeFilePicker({
       <span className="picker-label">{label}</span>
       <button type="button" className="secondary picker-choose"
         disabled={disabled || picking || !available} onClick={() => { void choose(); }}>
-        {picking ? "選択中…" : kind === "output_dir" ? "フォルダを選ぶ" : "Finderで選ぶ"}
+        {picking ? "選択中…" : kind === "output_dir" ? "フォルダを選ぶ" : kind === "psd" ? "PSDをFinderで選ぶ" : "Finderで選ぶ"}
       </button>
+      {kind === "psd" && <button type="button" className="secondary"
+        disabled={disabled || picking || !available}
+        onClick={() => { void choose(undefined, "png_folder"); }}>PNGフォルダを選ぶ</button>}
     </div>
     {acceptDrop && kind !== "output_dir" && <FinderDrop kind={kind} available={available}
       disabled={!!disabled || picking} onFiles={files => { void choose(files); }} />}
@@ -143,7 +148,7 @@ export default function NativeFilePicker({
         <input id={id} value={value} disabled={disabled || picking}
           onChange={(e) => onChange(e.target.value)}
           placeholder={kind === "output_dir" ? "/Users/.../Movies" :
-            kind === "psd" ? "/Volumes/.../character.psd" : "/Volumes/.../voice.wav"} />
+            kind === "psd" ? "PSDファイルまたはPNGフォルダの絶対パス" : "/Volumes/.../voice.wav"} />
         {onApply && <button type="button" disabled={disabled || picking || !value.trim()}
           onClick={() => { void onApply(); }}>{applyLabel || "読み込む"}</button>}
       </div>

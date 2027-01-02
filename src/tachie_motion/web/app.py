@@ -14,6 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from tachie_motion.lipsync.pipeline import export_mouth_animation
 from tachie_motion.web.wav_preview import router as wav_preview_router
 from tachie_motion.web.origin import configured_tailscale_origin
+from tachie_motion.web.png_folder import folder_access
 from tachie_motion.web.timeline_import import IMPORT_PATH, router as timeline_import_router
 from tachie_motion.web.browser_preview_assets import layer_preview_assets, preview_source_status
 from tachie_motion.web.preset_preview import preview_base_preset
@@ -229,7 +230,18 @@ async def restrict_origins(request: Request, call_next):
                 accepted = True
             if not accepted:
                 return JSONResponse({"detail": "Cross-origin requests forbidden"}, status_code=403)
-    return await call_next(request)
+    if TAILSCALE_ORIGIN is None:
+        return await call_next(request)
+    # A folder inspection discloses the names of all PNG files in it. Keep
+    # this capability local even when remote access to individual PSDs is on.
+    local = (request.url.hostname in ("127.0.0.1", "localhost")
+             and request.client is not None and request.client.host == "127.0.0.1"
+             and request.headers.get("origin") != TAILSCALE_ORIGIN)
+    token = folder_access.set(local)
+    try:
+        return await call_next(request)
+    finally:
+        folder_access.reset(token)
 
 
 def bad_request(exc: Exception):

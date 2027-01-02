@@ -8,6 +8,7 @@ type Props = {
   image?: string;
   alt: string;
   error?: string;
+  showFocusControls?: boolean;
   focus?: Point;
   focusLabel?: string;
   selectedFocus?: Point;
@@ -21,7 +22,7 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 8;
 
 export default function PresetImagePreview({
-  image, alt, error, focus, focusLabel = "口元へ", selectedFocus, onThumbnailSave,
+  image, alt, error, showFocusControls = true, focus, focusLabel = "口元へ", selectedFocus, onThumbnailSave,
 }: Props) {
   const viewport = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
@@ -194,12 +195,12 @@ export default function PresetImagePreview({
       <button type="button" className="secondary" aria-label="拡大"
         onClick={() => changeZoom(1)}
         disabled={!image || zoom === MAX_ZOOM}>＋</button>
-      <button type="button" className="secondary" onClick={() => focusAt(focus)}
+      {showFocusControls && <button type="button" className="secondary" onClick={() => focusAt(focus)}
         disabled={!image || !focus} title={!focus ? "動作対象グループを指定すると使用できます" : undefined}>
         {focusLabel}
-      </button>
-      <button type="button" className="secondary" onClick={() => focusAt(selectedFocus)}
-        disabled={!image || !selectedFocus}>選択位置へ</button>
+      </button>}
+      {showFocusControls && <button type="button" className="secondary" onClick={() => focusAt(selectedFocus)}
+        disabled={!image || !selectedFocus}>選択位置へ</button>}
       {onThumbnailSave && <button type="button" onClick={saveThumbnail}
         disabled={!image}>サムネにする</button>}
     </div>

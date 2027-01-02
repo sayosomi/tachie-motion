@@ -132,7 +132,7 @@ export default function ProductionMatrix({
                 aria-label={"キャラなしに固定: " + wav.id} title="この行を話者判定の対象から外す"
                 onClick={() => speakers.assign(wav.id, null)}>固定</button>}
             {!project.characters.length && !speakers.available.length &&
-              <small>キャラクター画面でPSDと既定プリセットを設定してください</small>}
+              <small>キャラクター画面で立ち絵と既定プリセットを設定してください</small>}
         </td>
         {project.characters.map(character => {
           const animation = animations.get(character.id)?.get(wav.id);

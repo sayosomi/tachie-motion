@@ -11,10 +11,9 @@ import subprocess
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
-from typing import Literal
 
 from tachie_motion.web.finder_drop import FinderDrop, resolve_drop
-from tachie_motion.web.native_picker import PickerUnavailable, choose_local_source
+from tachie_motion.web.native_picker import PickerKind, PickerUnavailable, choose_local_source
 
 PORT = 8766
 
@@ -31,7 +30,7 @@ dialog_lock = asyncio.Lock()
 
 
 class PickerRequest(BaseModel):
-    kind: Literal["psd", "wav", "output_dir"]
+    kind: PickerKind
     initial_dir: str | None = None
     multiple: bool = False
 

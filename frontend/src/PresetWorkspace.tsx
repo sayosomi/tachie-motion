@@ -2,6 +2,8 @@ import ActionMenu from "./ActionMenu";
 import { currentPresetId, presetUrl } from "./presetNavigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import BlinkTimingEditor from "./BlinkTimingEditor";
+import { setPngMotion } from "./pngMotion";
+import { pngPresets } from "./pngPresets";
 import type { Layer } from "./LayerTree";
 import PresetDetail from "./PresetDetail";
 import PresetThumbnail from "./PresetThumbnail";
@@ -23,7 +25,7 @@ import { validatePsdChoices } from "./psdChoice";
 
 type PsdData = {
   width: number; height: number; fingerprint: string; source_identity?: string;
-  layers: Layer[]; preview?: string;
+  layers: Layer[]; preview?: string; source_kind?: "png_folder";
 };
 type PreviewRecord = { signature: string; image?: string; error?: string };
 
@@ -65,6 +67,8 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
     loadedPath, psd?.fingerprint ?? "", psd?.source_identity ?? "",
     psd?.width ?? 0, psd?.height ?? 0, psd?.layers ?? null,
   );
+  const pngFolder = psd?.source_kind === "png_folder";
+  const sourceLabel = pngFolder ? "PNGフォルダ" : "PSD";
   const [collection, setCollection] = useState<Presets>(empty);
   const [previews, setPreviews] = useState<Record<string, PreviewRecord>>({});
   const [activeId, setActiveId] = useState<string | null>(
@@ -127,9 +131,9 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
     api<PsdData>("psd", { path: recovery.path, include_preview: false })
       .then((data) => {
         if (cancelled || !mounted.current) return;
-        if (!matchesSource(recovery, data.fingerprint, data.layers)) {
+        if (!matchesSource(recovery, data.fingerprint, data.layers, data.source_kind === "png_folder")) {
           setRestoreMessage(data.fingerprint !== recovery.fingerprint
-            ? "PSDが変更されています。保存済みの編集内容は保持していますが、復元はしていません。"
+            ? (data.source_kind === "png_folder" ? "PNGフォルダ" : "PSD") + "が変更されています。保存済みの編集内容は保持していますが、復元はしていません。"
             : !validMotionGroups(recovery.collection, data.layers)
               ? "保存済みの口・目の動作対象グループが競合、または不正です。保存データは変更せず、復元を中止しました。"
               : "PSDのレイヤー構造、口形参照、または*・!の保存状態に不整合があります。保存データは変更せず、復元を中止しました。");
@@ -154,7 +158,7 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
       })
       .catch((err: unknown) => {
         if (!cancelled) setRestoreMessage(
-          "PSDを開けず、復元できませんでした。ファイルを確認してから再読み込みしてください。保存済みデータは保持しています。"
+          "立ち絵を開けず、復元できませんでした。参照先を確認してから再読み込みしてください。保存済みデータは保持しています。"
           + (err instanceof Error ? " (" + err.message + ")" : ""),
         );
       }).finally(() => {
@@ -190,12 +194,12 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
   async function loadPsd(discardSaved = false, sourcePath?: string) {
     // Finder paths are exact, including significant leading/trailing spaces.
     // Trim only freeform manual input, never a value returned by the OS.
-    const requested = sourcePath ?? psdPath.trim();
+    const requested = sourcePath ?? psdPath.trim().replace(/\/+$/, "");
     if (!mounted.current || !requested || busy || checkingRecovery) return false;
     if (sourceChanged && !discardSaved) {
       setError(draftStore
-        ? "元PSDが変更されています。現在の設定は保持しています。変更後のPSDは新しいキャラとして追加してください。"
-        : "元PSDが変更されています。旧レイヤー設定は自動適用しません。新規に読み込むには明示的に破棄を選んでください。");
+        ? "立ち絵が変更されています。現在の設定は保持しています。変更後の素材は新しいキャラとして追加してください。"
+        : "立ち絵が変更されています。旧レイヤー設定は自動適用しません。新規に読み込むには明示的に破棄を選んでください。");
       return false;
     }
     if (invalidRecovery && !discardSaved) {
@@ -211,14 +215,14 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
         return false;
       }
       if (recovery && requested !== recovery.path) {
-        setError("別のPSDを使う場合は、新しいキャラを追加してください。現在の設定は保持しています。");
+        setError("別の立ち絵を使う場合は、新しいキャラを追加してください。現在の設定は保持しています。");
         return false;
       }
     }
     const recoveringSameSource = !!recovery && !discardSaved && requested === recovery.path;
     if (discardSaved || (!draftStore && psd && (hasUnsavedChanges || requested !== loadedPath))
         || (recovery && !recoveringSameSource)) {
-      if (!window.confirm("保存済みのプリセットを破棄してPSDを読み込みますか？")) return false;
+      if (!window.confirm("保存済みのプリセットを破棄して立ち絵を読み込みますか？")) return false;
     }
     const startingVersion = editVersion.current;
     setBusy(true);
@@ -228,12 +232,12 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
       if (!mounted.current) return false;
       if (!data.fingerprint) throw new Error("このWeb UIのAPIが古いため、プリセットを読み込めません");
       if (editVersion.current !== startingVersion) {
-        throw new Error("PSD読み込み中にプリセットが変更されたため、読み込み結果を破棄しました。編集内容は保持しています。");
+        throw new Error("立ち絵の読み込み中にプリセットが変更されたため、読み込み結果を破棄しました。編集内容は保持しています。");
       }
       if (recoveringSameSource && recovery) {
-        if (!matchesSource(recovery, data.fingerprint, data.layers)) {
+        if (!matchesSource(recovery, data.fingerprint, data.layers, data.source_kind === "png_folder")) {
           throw new Error(data.fingerprint !== recovery.fingerprint
-            ? "元PSDが変更されているため復元できません。保存済みデータは保持しています。"
+            ? "元の立ち絵が変更されているため復元できません。保存済みデータは保持しています。"
             : !validMotionGroups(recovery.collection, data.layers)
               ? "保存済みの口・目の動作対象グループが競合、または不正です。保存データは保持しています。"
               : "PSDのレイヤー構造、口形参照、または*・!の保存状態が一致しません。保存データは保持しています。");
@@ -250,8 +254,10 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
         setRestoreMessage("前回の編集を復元しました。");
         return true;
       }
-      const first = createPreset("通常", data.layers);
-      const next = appendPreset(withDefaultBlinkTiming(empty), first);
+      const next = data.source_kind === "png_folder"
+        ? pngPresets(data.layers)
+        : appendPreset(withDefaultBlinkTiming(empty), createPreset("通常", data.layers));
+      const first = next.items[0];
       if (!persist(next, {}, requested, data.fingerprint)) return false;
       setPsd(data);
       setLoadedPath(requested);
@@ -282,7 +288,7 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
 
   function updatePresets(next: Presets, drafts: Record<string, string> = nameDrafts): boolean {
     if (sourceChanged) {
-      setError("元PSDの変更が検出されたため、編集を保存できません。PSDを確認してください。");
+      setError("元の立ち絵が変更されたため、編集を保存できません。素材を確認してください。");
       return false;
     }
     if (next === collection) return true;
@@ -369,6 +375,7 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
   function add() {
     if (!psd) return;
     const preset = createPreset(availablePresetName(collection, "新しいプリセット"), psd.layers);
+    if (pngFolder) preset.mouthMotionEnabled = false;
     if (!updatePresets(appendPreset(collection, preset))) return;
     if (psd.preview && preset.base.every((state, i) => state.visible === psd.layers[i].visible)) {
       setPreviews((old) => ({
@@ -421,7 +428,7 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
     {psd && !sourceChanged && !busy && !checkingRecovery
       ? <BlinkTimingEditor timing={collection.blinkTiming}
           onSave={timing => updatePresets({ ...collection, blinkTiming: timing })} />
-      : <p className="hint">{checkingRecovery || busy ? "PSDを確認中…" : "キャラクターで立ち絵PSDを確認してください。"}</p>}
+      : <p className="hint">{checkingRecovery || busy ? "立ち絵を確認中…" : "キャラクターで立ち絵を確認してください。"}</p>}
   </>;
 
   return <main className="app preset-workspace" data-preview-renderer={sourceChanged ? "stale" : previewLoading ? "loading" : browserRenderer ? "canvas" : "python"}>
@@ -434,12 +441,12 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
     </button>}
     {notice}
     {sourceChanged && <p className="notice error" role="alert">
-      PSDの外部変更または同一性確認の失敗を検出しました。古いプレビューを停止しました。PSDを再読み込みしてください。
+      {sourceLabel}の外部変更または同一性確認の失敗を検出しました。古いプレビューを停止しました。{sourceLabel}を再読み込みしてください。
       編集内容は自動保存された状態のまま保持しています。
     </p>}
     <section className={psd ? "panel preset-import loaded" : "panel preset-import"}>
-      <div className="panel-heading"><h2>PSD</h2></div>
-      <NativeFilePicker id="preset-psd-path" kind="psd" acceptDrop label="立ち絵PSD"
+      <div className="panel-heading"><h2>立ち絵</h2></div>
+      <NativeFilePicker id="preset-psd-path" kind="psd" acceptDrop label="立ち絵"
         value={psdPath} disabled={busy || checkingRecovery}
         onChange={changePsdPath}
         onPickStart={() => {
@@ -454,11 +461,13 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
           return loadPsd(false, path);
         }}
         onApply={() => { void loadPsd(); }} applyLabel={busy ? "読み込み中…" : "読み込む"} />
-      {psd && <p className="meta">キャンバス {psd.width} × {psd.height} px ／ レイヤー {psd.layers.length}件</p>}
-      {psd && psdPath !== loadedPath && <p className="hint warning">新しいPSDパスを入力中です。読み込むまでは現在のプリセットを保持します。</p>}
+      {psd && <p className="meta">キャンバス {psd.width} × {psd.height} px ／ {pngFolder ? "PNG" : "レイヤー"} {psd.layers.length}件</p>}
+      {pngFolder && !active && <p className="hint">画像を開くとループ・おしゃべりや、PNGの重ね合わせを設定できます。最初に表示するポーズは「…」から「既定にする」で変更できます。</p>}
+      {psd && psdPath !== loadedPath && <p className="hint warning">新しい{sourceLabel}パスを入力中です。読み込むまでは現在のプリセットを保持します。</p>}
     </section>
     {psd && active ? <PresetDetail
-      preset={active} layers={psd.layers} preview={activePreview?.image}
+      onPngMotionChange={motion => updatePresets(setPngMotion(collection, active.id, motion))}
+      pngFolder={pngFolder} preset={active} layers={psd.layers} preview={activePreview?.image}
       browserRenderer={browserRenderer} sourceChanged={sourceChanged}
        previewLoading={previewLoading} verifySource={verifySource}
        sourceIdentity={psd.source_identity}
@@ -538,7 +547,7 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
               onClick={() => navigate(preset.id)}>
             <PresetThumbnail className="preset-card-image" image={thumb}
               view={preset.thumbnail} alt={preset.name + " のサムネイル"}
-              fallback={sourceChanged ? "PSDを再読み込みしてください" :
+              fallback={sourceChanged ? sourceLabel + "を再読み込みしてください" :
                 cache?.error || "プレビューを更新中…"} />
             </button>
             <div className="preset-card-body">
@@ -551,6 +560,9 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
                     e.dataTransfer.setData("text/x-tachie-preset", preset.id);
                   }}>⠿</button>
                 <strong>{preset.name}</strong>
+                {preset.pngMotion && <span className="preset-default-label">
+                  {preset.pngMotion.kind === "loop" ? "ループ" : "おしゃべり"}
+                </span>}
                 {collection.defaultId === preset.id && <span className="preset-default-label">既定</span>}
               </div>
               <ActionMenu label="プリセット操作">
@@ -570,6 +582,6 @@ export default function PresetWorkspace({ settings, characterName, draftStore, c
         })}
       </div>
     </section>}
-    {!psd && !checkingRecovery && !restoreMessage && <p className="hint preset-empty">PSDを読み込んでください。</p>}
+    {!psd && !checkingRecovery && !restoreMessage && <p className="hint preset-empty">PSDファイルか、同じサイズの透過PNGをまとめたフォルダを選んでください。PNGは1枚ずつプリセットになります。</p>}
   </main>;
 }

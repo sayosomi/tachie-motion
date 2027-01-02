@@ -218,11 +218,11 @@ export default function ProductionProjectFiles({
         const path = isPsd ? stage.psdPaths[problem.key] : stage.wavPaths[problem.key];
         const isChanged = !isPsd && problem.message.includes("保存時からWAVが変更");
         return <div key={problem.kind + ":" + problem.key} className="project-repair-item">
-          <p role="alert">{problem.kind.toUpperCase()} {problem.key}：{problem.message}</p>
+          <p role="alert">{isPsd ? "立ち絵" : "WAV"} {problem.key}：{problem.message}</p>
           <NativeFilePicker
             id={"production-repair-" + problem.kind + "-" + problem.key}
             kind={problem.kind}
-            label="参照する元ファイル" value={path ?? ""}
+            label={isPsd ? "参照する立ち絵" : "参照する元ファイル"} value={path ?? ""}
             disabled={disabled || busy}
             onPickStart={begin} onPickFinish={finish}
             onChange={(next) => isPsd ? updatePsd(problem.key, next) :
