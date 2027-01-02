@@ -124,7 +124,7 @@ def export_preset_utterance(
     mouth_groups: list[str] | None = None, lab_source_identity: str | None = None,
     eyes: dict | None = None, eye_groups: list[str] | None = None,
     blink_timing: dict | None = None,
-    timeline_changes: list[dict] | None = None,
+    timeline_changes: list[dict] | None = None, png_motion: dict | None = None,
     protect_otio_references: bool = False,
     include_audio: bool = True, scale_divisor: int = 1, smooth_open: bool = True,
     clip_volume_db: float = 0,
@@ -207,7 +207,7 @@ def export_preset_utterance(
         indices = (0,) * len(schedule.frames)
     if len(indices) != len(schedule.frames):
         raise ValueError("LAB video frame count disagrees with WAV timing")
-    use_timeline = bool(changes) or mode == "open"
+    use_timeline = bool(changes) or mode == "open" or png_motion is not None
     if closed_eye is not None and not use_timeline:
         blink_frames = schedule_random_blink_frames(
             frame_count=len(indices), **blink_timing,
@@ -217,13 +217,14 @@ def export_preset_utterance(
     cleanup_warning = None
     try:
         directory = Path(work.name)
-        report("PSD画像を合成中", 16)
+        report("立ち絵を合成中", 16)
         if use_timeline:
             pngs, indices = render_timeline_states(
                 psd,
                 {"layers": layers, "mouth": mouth, "aiueo_mouth": aiueo_mouth,
                  "mode": mode, "blink_enabled": blink_enabled, "eyes": eyes,
-                 "blink_timing": blink_timing},
+                 "blink_timing": blink_timing,
+                 **({"png_motion": png_motion} if png_motion is not None else {})},
                 changes, schedule=schedule, fps=fps, mouth_groups=mouth_groups,
                 eye_groups=eye_groups,
                 lab_indices=indices if intervals is not None else None,
@@ -243,7 +244,7 @@ def export_preset_utterance(
             pngs = [directory / "base.png"]
             write_fixed_crop_png(psd, pngs[0], padding=16)
         check_cancel()
-        report("PSD画像合成完了", 25)
+        report("立ち絵の合成完了", 25)
         if psd_snapshot_token(str(psd_path)) != fingerprint:
             raise ValueError("PSD changed during rendering; nothing was published")
         for image in set(pngs):

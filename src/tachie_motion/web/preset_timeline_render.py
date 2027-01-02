@@ -20,6 +20,8 @@ from tachie_motion.web.aiueo_renderer import (
 )
 from tachie_motion.web.eye_renderer import validate_closed_eye
 from tachie_motion.web.preset_timeline import segments_by_frame
+from .png_folder import PngStack
+from .png_motion import frame_choices, validate_png_motion
 
 
 def _validated_base(psd, layers: list[dict]) -> dict:
@@ -46,9 +48,9 @@ def _plan_poses(segments, segment_frames, blink_frames, lab_indices, schedule, f
     unique = {}
     requests = []
     for config in segments:
-        signature = json.dumps({key: config[key] for key in (
+        signature = json.dumps({key: config.get(key) for key in (
             "layers", "mouth", "aiueo_mouth", "mode", "blink_enabled",
-            "eyes", "blink_timing")}, sort_keys=True, allow_nan=False)
+            "eyes", "blink_timing", "png_motion")}, sort_keys=True, allow_nan=False)
         if signature not in unique:
             if len(unique) >= 64:
                 raise ValueError("Too many distinct preset pose configurations")
@@ -61,19 +63,23 @@ def _plan_poses(segments, segment_frames, blink_frames, lab_indices, schedule, f
         opened = (open_mouth_indices(gate, fps) if smooth_open else
                   tuple(OPEN if active else CLOSED for active in gate))
 
+    png_choices = (frame_choices(segments, segment_frames, fps, schedule)
+                   if any("png_motion" in config for config in segments) else None)
     indices = []
     count = 0
     for frame, segment in enumerate(segment_frames):
         config = segments[segment]
-        if config["mode"] == "aiueo":
+        if png_choices is not None:
+            variant = next(png_choices)
+        elif config["mode"] == "aiueo":
             if lab_indices is None:
                 raise ValueError("Timeline aiueo requires verified LAB")
-            mouth = lab_indices[frame]
+            variant = lab_indices[frame]
         elif config["mode"] == "open":
-            mouth = opened[frame]
+            variant = opened[frame]
         else:
-            mouth = CLOSED
-        key = (mouth, config["blink_enabled"] and blink_frames[frame])
+            variant = CLOSED
+        key = (variant, config["blink_enabled"] and blink_frames[frame])
         poses = requests[segment]
         if key not in poses:
             poses[key] = count
@@ -87,10 +93,20 @@ def render_timeline_states(
     schedule, fps: int, mouth_groups: list[str] | None,
     eye_groups: list[str] | None, lab_indices: tuple[int, ...] | None,
     directory: Path, check_cancel: Callable[[], None],
-    validate_open_mouth: Callable, smooth_open: bool = True,
+    validate_open_mouth: Callable | None, smooth_open: bool = True,
+    wait_frames: int | None = None,
 ) -> tuple[list[Path], tuple[int, ...]]:
     """Render all unique preset states and schedule frame indices across changes."""
     segments = [first, *changes]
+    if wait_frames is not None and (changes or first.get("png_motion", {}).get("kind") != "loop"):
+        raise ValueError("PNG wait requires one loop preset")
+    if any("png_motion" in config for config in segments):
+        for config in segments:
+            if (config["blink_enabled"] or config["mode"] != "none"
+                    or config["mouth"] or config["eyes"] or config["aiueo_mouth"]):
+                raise ValueError("PNGの切り替えとPSDの動作を併用できません。")
+            if "png_motion" in config:
+                validate_png_motion(config["png_motion"], config["layers"], isinstance(psd, PngStack))
     required_blink_keys = {
         "interval_frames", "closed_frames", "jitter_frames",
         "phase_frames", "seed",
@@ -106,13 +122,14 @@ def render_timeline_states(
                 common_blink = timing
             elif timing != common_blink:
                 raise ValueError("Blink timing must be character-wide for one WAV")
+    frame_count = wait_frames if wait_frames is not None else len(schedule.frames)
     blink_frames = (schedule_random_blink_frames(
-        frame_count=len(schedule.frames), **common_blink)
-        if common_blink is not None else (False,) * len(schedule.frames))
-    segment_frames = segments_by_frame(
+        frame_count=frame_count, **common_blink)
+        if common_blink is not None else (False,) * frame_count)
+    segment_frames = (0,) * frame_count if wait_frames is not None else segments_by_frame(
         changes, samples=schedule.sample_count,
         sample_rate=schedule.sample_rate, fps=fps,
-        frame_count=len(schedule.frames),
+        frame_count=frame_count,
     )
     plans, indices, count = _plan_poses(
         segments, segment_frames, blink_frames, lab_indices, schedule, fps, smooth_open)
@@ -150,16 +167,19 @@ def render_timeline_states(
         summaries = tuple(walk_layers(psd))
         if not poses:
             validate_psdtool_state(summaries, base, "timeline pose")
-        for (mouth, blinking), index in poses.items():
+        for (variant, blinking), index in poses.items():
             check_cancel()
             pose = dict(closed_eye if blinking else base)
             half_open = ()
-            if six is not None:
-                pose.update(six[AIUEO_KEYS[mouth]])
-            elif shapes and mouth != CLOSED:
+            if motion := config.get("png_motion"):
+                for i, path in enumerate(motion["paths"]):
+                    pose[(int(path),)] = i == variant
+            elif six is not None:
+                pose.update(six[AIUEO_KEYS[variant]])
+            elif shapes and variant != CLOSED:
                 opened = shapes["opened"]
                 pose.update(opened)
-                if mouth == HALF_OPEN and any(base[p] != v for p, v in opened.items()):
+                if variant == HALF_OPEN and any(base[p] != v for p, v in opened.items()):
                     half_open = tuple(p for p, visible in opened.items() if visible)
             validate_psdtool_state(summaries, pose, "timeline pose")
             for layer, visible in pose.items():

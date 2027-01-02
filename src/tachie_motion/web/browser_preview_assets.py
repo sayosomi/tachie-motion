@@ -12,7 +12,7 @@ from PIL import Image
 from tachie_motion.psd.tree import walk_layers
 from tachie_motion.psd.visibility import resolve_layer
 from tachie_motion.web.preview_frame import file_identity, is_roi_safe
-from tachie_motion.web.service import load_psd, local_file
+from tachie_motion.web.service import character_source, load_psd
 
 MAX_PSD_PIXELS = 6_000_000
 MAX_LAYERS = 256
@@ -73,7 +73,7 @@ def preview_source_status(raw: str, fingerprint: str, source_identity: str) -> d
     if not isinstance(source_identity, str) or not source_identity:
         raise ValueError("Preview source identity is required")
     try:
-        source = local_file(raw, ".psd")
+        source = character_source(raw)
         current = file_identity(source)
     except (ValueError, OSError):
         # The once-loaded PSD may have been renamed, replaced or unmounted.
@@ -85,7 +85,7 @@ def preview_source_status(raw: str, fingerprint: str, source_identity: str) -> d
 
 def layer_preview_assets(raw: str, fingerprint: str) -> dict:
     """Return a bounded, source-checked PNG layer snapshot or a fallback signal."""
-    source = local_file(raw, ".psd")
+    source = character_source(raw)
     identity = file_identity(source)
     if fingerprint != f"{identity[3]}:{identity[4]}":
         raise ValueError("PSD has changed; reload it before editing presets")

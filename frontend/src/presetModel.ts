@@ -1,3 +1,4 @@
+import type { PngMotion } from "./pngMotion";
 import type { Layer } from "./LayerTree";
 import type { MotionGroups } from "./motionGroups";
 import { DEFAULT_BLINK_TIMING, type BlinkTiming } from "./blinkTiming";
@@ -12,6 +13,7 @@ export type UnifiedPreset = {
   /** Display-only crop metadata; never used by the animation renderer. */
   thumbnail?: ThumbnailView;
   base: Visibility[];
+  pngMotion?: PngMotion;
   openMouth?: { closed: Shape; opened: Shape };
   aiueoMouth?: { a: Shape; i: Shape; u: Shape; e: Shape; o: Shape; n: Shape };
   eyes?: { opened: Shape; closed: Shape };

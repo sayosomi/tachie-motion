@@ -61,14 +61,14 @@ export async function inspectNextProjectSources(
     const result = inspectedPsds.get(path);
     try {
       if (!result || result instanceof Error) {
-        throw result ?? new Error("PSDの確認に失敗しました");
+        throw result ?? new Error("立ち絵の確認に失敗しました");
       }
       if (result.fingerprint !== source.fingerprint ||
           result.layers.length !== source.layerPaths.length ||
           result.layers.some((layer, index) => layer.path !== source.layerPaths[index])) {
-        throw new Error("PSDの内容またはレイヤー構造が保存時と一致しません");
+        throw new Error("立ち絵の内容またはレイヤー構造が保存時と一致しません");
       }
-      validateCharacterProfileOpenTargets(character.profile, result.layers);
+      validateCharacterProfileOpenTargets(character.profile, result.layers, result.source_kind === "png_folder");
       psds[character.id] = result;
     } catch (error) {
       problems.push({ kind: "psd", key: character.id, path,

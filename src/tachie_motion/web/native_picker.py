@@ -5,7 +5,7 @@ import subprocess
 import sys
 from typing import Literal
 
-PickerKind = Literal["psd", "wav", "output_dir"]
+PickerKind = Literal["psd", "png_folder", "wav", "output_dir"]
 
 
 class PickerUnavailable(RuntimeError):
@@ -15,6 +15,7 @@ class PickerUnavailable(RuntimeError):
 _DIALOGS = {
     "psd": ('file', 'PSDファイルを選択'),
     "wav": ('file', 'WAVファイルを選択'),
+    "png_folder": ('folder', '立ち絵のPNGフォルダを選択'),
     "output_dir": ('folder', '書き出し先を選択'),
 }
 
@@ -101,7 +102,7 @@ def choose_local_source(
         if not path or not Path(path).is_absolute():
             raise PickerUnavailable("Finder returned an invalid path")
         selected = Path(path)
-        if kind == "output_dir":
+        if kind in ("output_dir", "png_folder"):
             if not selected.is_dir():
                 raise PickerUnavailable("The chosen directory no longer exists")
         elif selected.suffix.lower() != "." + kind or not selected.is_file():

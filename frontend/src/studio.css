@@ -245,3 +245,19 @@ summary { cursor:pointer; color:var(--iris); font-size:13px }
 .matrix:has(.timeline-time) { overflow-anchor:none; min-width:0 }
 .matrix .timeline-spacer td { padding:0; border:0 }
 .matrix td:has(.timeline-time) { min-width:220px; padding-block:5px }
+
+.png-modes button { flex:1; min-width:80px; padding-inline:6px }
+.png-modes button[aria-pressed=true] { background:var(--line); border-color:var(--iris); color:var(--iris) }
+.png-frames { max-height:230px; overflow:auto }
+.png-frame, .png-frame label, .png-interval, .png-player { display:flex; gap:8px; align-items:center }
+.png-frame { padding:3px 0 }
+.png-frame label { min-width:0; flex:1; font-variant-numeric:tabular-nums; margin:0; white-space:nowrap }
+.png-frame select { flex:1; width:0; min-width:0; margin:0 }
+.png-frame button { padding-inline:9px }
+.png-add { margin:6px 0 0; color:var(--foam); max-width:100% }
+.png-interval { margin:14px 0 4px; flex-wrap:wrap }
+.png-interval input { width:94px; margin:0; text-align:right }
+.png-fixed { border-top:1px solid var(--line); margin:16px 0 0; padding-top:12px }
+.png-player { margin-bottom:14px; flex-wrap:wrap }
+.png-player button.primary { width:auto; margin:0; padding:9px 18px }
+.png-player small { font-variant-numeric:tabular-nums; overflow-wrap:anywhere }

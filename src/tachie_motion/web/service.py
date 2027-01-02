@@ -10,6 +10,7 @@ from psd_tools import PSDImage
 from tachie_motion.audio.lab import inspect_adjacent_lab
 from tachie_motion.presets import LayerState
 from tachie_motion.psd.raster import composite_rgba
+from tachie_motion.web.png_folder import load_png_folder
 from tachie_motion.web.preview_frame import (
     file_identity, prepare_initial, preview_lock, publish,
 )
@@ -32,8 +33,21 @@ def local_file(raw: str, suffix: str) -> Path:
     return path.resolve(strict=True)
 
 
+def character_source(raw: str) -> Path:
+    path = Path(raw).expanduser()
+    if path.is_absolute() and path.is_dir():
+        return path.resolve(strict=True)
+    if path.suffix.lower() == ".png":
+        raise ValueError("PNGは画像が入っているフォルダを選んでください。")
+    if path.is_absolute() and path.suffix.lower() != ".psd":
+        raise ValueError("PSDファイルまたはPNGフォルダの場所を確認してください。")
+    return local_file(raw, ".psd")
+
+
 def load_psd(raw: str) -> PSDImage:
-    path = local_file(raw, ".psd")
+    path = character_source(raw)
+    if path.is_dir():
+        return load_png_folder(path, MAX_CANVAS_PIXELS)
     psd = PSDImage.open(path)
     if psd.width * psd.height > MAX_CANVAS_PIXELS:
         raise ValueError("PSD canvas exceeds the preview safety limit")
@@ -49,7 +63,7 @@ def thumbnail(psd: PSDImage) -> str:
 
 
 def describe_psd(raw: str, *, include_preview: bool = True) -> dict:
-    source = local_file(raw, ".psd")
+    source = character_source(raw)
     # Share the single-frame lock with preset requests. Never seed a frame
     # whose source changed during loading, compositing or PNG encoding.
     with preview_lock:
@@ -76,6 +90,7 @@ def describe_psd(raw: str, *, include_preview: bool = True) -> dict:
         if include_preview:
             publish(candidate)
     return {
+        **({"source_kind": "png_folder"} if source.is_dir() else {}),
         "width": psd.width,
         "height": psd.height,
         "layers": layers,

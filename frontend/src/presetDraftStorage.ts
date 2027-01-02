@@ -1,3 +1,4 @@
+import { validatePngMotion } from "./pngMotion";
 import type { Layer } from "./LayerTree";
 import type { Presets } from "./presetModel";
 import { AIUEO_KEYS, withDefaultBlinkTiming } from "./presetModel";
@@ -98,6 +99,7 @@ export function parsePresetDraft(text: string): PresetDraft {
   // Stored edits must be safe to render after a reload, including aiueo
   // mappings that are not yet used for video export.
   for (const item of collection.items) {
+    validatePngMotion(item);
     if (item.openMouth === undefined && item.aiueoMouth === undefined && item.eyes === undefined) continue;
     const basePaths = new Set(item.base.map((layer) => layer.path));
     const parseShape = (value: unknown): Set<string> => {
@@ -217,7 +219,8 @@ export function persistMissingBlinkTiming(
   return upgraded;
 }
 
-export function matchesSource(draft: PresetDraft, fingerprint: string, layers: Layer[]): boolean {
+export function matchesSource(draft: PresetDraft, fingerprint: string, layers: Layer[], pngFolder?: boolean): boolean {
+  if (pngFolder === false && draft.collection.items.some(p => p.pngMotion)) return false;
   if (draft.fingerprint !== fingerprint) return false;
   const paths = new Set(layers.map((layer) => layer.path));
   if (paths.size !== layers.length) return false;

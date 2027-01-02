@@ -336,15 +336,23 @@ export function resolveWaitSeconds(
   return wav.waitAfter ? wav.waitSecondsOverride ?? project.waitSeconds : null;
 }
 
-/** #69 supplies validated LAB status; never infer vowel mode from WAV alone. */
+/** PNG speech runs on a phrase clock. Only PSD lip modes consult LAB. */
 export function resolveEffectiveLipMode(
   project: NextProjectFile, characterId: string, wavId: string, validLab: boolean,
-): LipMode {
+): LipMode | "talk" {
   const wav = project.wavs.find((entry) => entry.id === wavId);
   const character = project.characters.find((entry) => entry.id === characterId);
   const animation = character?.animations.find((entry) => entry.wavId === wavId);
   if (!wav || !character || !animation) throw new Error("WAV×キャラ参照が見つかりません");
   if (wav.speakerId !== characterId) return "none";
+  const presets = character.profile.collection.items;
+  const used = new Set([animation.presetId, ...animation.presetChanges.map(p => p.presetId)]);
+  const active = presets.filter(p => used.has(p.id));
+  if (animation.lipModeOverride === "none" || active.every(p => p.mouthMotionEnabled === false)) return "none";
+  if (active.some(p => p.pngMotion?.kind === "talk")) {
+    if (animation.lipModeOverride === "aiueo") throw new Error("PNGのおしゃべりにaiueoは使えません。");
+    return "talk";
+  }
   return animation.lipModeOverride ?? (validLab ? "aiueo" : "open");
 }
 

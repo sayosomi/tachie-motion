@@ -202,7 +202,7 @@ ${message(failure)}
     const count = selected.draft?.collection.items.length ?? 0;
     if (!window.confirm(
       `「${selected.name}」とプリセット${count}件をこのブラウザから削除しますか？\n` +
-      "この操作は元に戻せません。PSD原本、保存済みJSON、制作中のプロジェクトには影響しません。",
+      "この操作は元に戻せません。立ち絵の原本、保存済みJSON、制作中のプロジェクトには影響しません。",
     )) return;
     change(catalog => removeCharacterDraftGroup(catalog, selected.id));
   }
@@ -282,7 +282,7 @@ ${message(failure)}
           </button>)}
       </div>}
       {form && <form className="input-row" onSubmit={(event) => { event.preventDefault(); submit(); }}>
-        {waiting && <span className="hint">PSDの読み込みが終わると登録できます。</span>}
+        {waiting && <span className="hint">立ち絵の読み込みが終わると登録できます。</span>}
         {registeringFirst && !waiting && initial.draft &&
           <span className="hint">編集中のプリセットもこのキャラに登録します。</span>}
         <label>キャラ名
@@ -294,7 +294,7 @@ ${message(failure)}
       </form>}
       {error && <p role="alert" className="hint warning">{error}</p>}
       {access === "ready" && !scope && !form &&
-        <p className="hint">「＋ キャラ追加」で名前を登録してから、キャラごとにPSDを読み込めます。</p>}
+        <p className="hint">「＋ キャラ追加」で名前を登録してから、キャラごとにPSDまたはPNGフォルダを読み込めます。</p>}
     </section>}
     {props.settings && <>
       <h2>キャラクター共通の瞬き</h2>

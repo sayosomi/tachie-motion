@@ -36,6 +36,7 @@ function BatchEditor({ project, ids, disabled, onEdit }: Props) {
   const [value, setValue] = useState("");
   const [seconds, setSeconds] = useState("");
   const character = project.characters.find(c => c.id === target);
+  const pngTalk = character?.profile.collection.items.some(p => p.pngMotion?.kind === "talk");
   const options = project.characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>);
   const [labResult, setLabResult] = useState<{ rows: NextProjectFile["wavs"]; message: string }>();
   const labStatus = labResult?.rows === project.wavs ? labResult.message : "LAB確認中…";
@@ -108,8 +109,9 @@ function BatchEditor({ project, ids, disabled, onEdit }: Props) {
           </select>}
         {character && field === "lip" && <>
           <select aria-label="変更後の口パク" value={value} onChange={e => setValue(e.target.value)}>
-            <option value="">方式を選択</option><option value="auto">自動（LAB判定）</option>
-            <option value="none">なし</option><option value="open">open</option><option value="aiueo">aiueo</option>
+            <option value="">方式を選択</option><option value="auto">{pngTalk ? "自動（おしゃべり）" : "自動（LAB判定）"}</option>
+            <option value="none">なし</option>
+            {!pngTalk && <><option value="open">open</option><option value="aiueo">aiueo</option></>}
           </select>
           <small>{needsLab && labStatus || "聞き手の間は設定を保持し、口パクしません"}</small>
         </>}

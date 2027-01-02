@@ -19,6 +19,21 @@ from tachie_motion.web.native_picker import (
 
 
 class NativeDialogTests(unittest.TestCase):
+    def test_png_folder_uses_folder_dialog_and_rejects_file(self):
+        with tempfile.TemporaryDirectory() as temp, patch(
+            "tachie_motion.web.native_picker.sys.platform", "darwin",
+        ), patch("tachie_motion.web.native_picker.subprocess.run") as launch:
+            folder = Path(temp) / "立ち絵 差分"
+            folder.mkdir()
+            launch.return_value = subprocess.CompletedProcess([], 0, (str(folder) + "/\n").encode(), b"")
+            self.assertEqual(choose_local_source("png_folder")["path"], str(folder) + "/")
+            self.assertIn("choose folder", launch.call_args.args[0][2])
+            image = folder / "image.png"
+            image.touch()
+            launch.return_value = subprocess.CompletedProcess([], 0, str(image), "")
+            with self.assertRaises(PickerUnavailable):
+                choose_local_source("png_folder")
+
     def test_filename_keeps_nfd_and_spaces_and_no_extra_trimming(self):
         with tempfile.TemporaryDirectory() as temp:
             original = Path(temp) / "あんこもん た\u3099んもん.psd"
@@ -210,6 +225,12 @@ class PickerApiTests(unittest.TestCase):
         with patch("tachie_motion.web.picker_app.choose_local_source",
             return_value={"status": "cancelled"}):
             self.assertEqual(self.post().json(), {"status": "cancelled"})
+
+    def test_png_folder_uses_authorized_picker(self):
+        with patch("tachie_motion.web.picker_app.choose_local_source",
+                   return_value={"status": "cancelled"}) as choose:
+            self.assertEqual(self.post("png_folder").json(), {"status": "cancelled"})
+            choose.assert_called_once_with("png_folder", initial_dir=None)
 
     def test_picker_api_passes_separate_source_directory(self):
         with tempfile.TemporaryDirectory() as temp, patch(

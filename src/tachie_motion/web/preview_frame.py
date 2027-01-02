@@ -11,6 +11,7 @@ from base64 import b64encode
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from stat import S_ISDIR
 from threading import RLock
 from typing import Callable
 
@@ -18,6 +19,7 @@ from PIL import Image
 from psd_tools import PSDImage
 from psd_tools.constants import BlendMode, ColorMode
 
+from .png_folder import folder_identity
 from tachie_motion.presets import LayerState
 from tachie_motion.psd.raster import composite_rgba
 
@@ -48,6 +50,8 @@ def clear_frame_cache() -> None:
 
 def file_identity(source: Path) -> tuple[int, int, int, int, int]:
     info = source.stat()
+    if S_ISDIR(info.st_mode):
+        return folder_identity(source)
     return (info.st_dev, info.st_ino, info.st_ctime_ns,
             info.st_size, info.st_mtime_ns)
 

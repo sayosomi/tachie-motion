@@ -25,7 +25,7 @@ export default function CharacterBlinkSettings({ groups, change, disabled, onSav
     {groups.map(({ id, name, draft }) => {
       const timing = draft?.collection.blinkTiming;
       if (!draft) return <fieldset key={id}><legend>{name}</legend>
-        <p className="hint">「キャラクター」で立ち絵PSDを読み込んでください。</p>
+        <p className="hint">「キャラクター」で立ち絵PSDまたはPNGフォルダを読み込んでください。</p>
       </fieldset>;
       if (!timing) return <MissingTiming key={id} name={name} path={draft.path}
         initialize={(fingerprint, layers) => change(current => {
