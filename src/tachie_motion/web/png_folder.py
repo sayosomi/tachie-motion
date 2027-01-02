@@ -24,7 +24,7 @@ folder_access = ContextVar("png_folder_access", default=True)
 def _order(path: Path):
     # Preserve exact filesystem names. Numeric ordering is for the stack only.
     name = unicodedata.normalize("NFC", path.name).casefold()
-    parts = re.split(r"([0-9]+)", name)
+    parts = re.split(r"(\d+)", name)
     return tuple(int(part) if i % 2 else part for i, part in enumerate(parts)), path.name
 
 

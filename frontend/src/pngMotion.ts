@@ -33,12 +33,27 @@ function numbered(name: string) {
 export function suggestMotion(kind: PngMotion["kind"], preset: UnifiedPreset, layers: Layer[]): PngMotion {
   const old = preset.pngMotion;
   const visible = new Set(preset.base.filter(s => s.visible).map(s => s.path));
-  const first = old?.paths[0] ?? layers.find(l => visible.has(l.path))?.path ?? layers[0].path;
-  const match = numbered(layers.find(l => l.path === first)!.name);
-  const series = match ? layers.flatMap(layer => {
-    const other = numbered(layer.name);
-    return other && other[1] === match[1] ? [{ path: layer.path, n: Number(other[2]) }] : [];
-  }).sort((a,b) => a.n - b.n).map(entry => entry.path) : [];
+  const shown = layers.filter(l => visible.has(l.path));
+  const groups = new Map<string, { path: string; n: number }[]>();
+  for (const layer of layers) {
+    const match = numbered(layer.name);
+    if (!match) continue;
+    const group = groups.get(match[1]) ?? [];
+    group.push({ path: layer.path, n: Number(match[2]) });
+    groups.set(match[1], group);
+  }
+  function sequence(layer: Layer) {
+    const match = numbered(layer.name);
+    return match ? groups.get(match[1])! : [];
+  }
+  // A background can precede the chosen image. Preserve the existing selection,
+  // then prefer the original preset name or an unambiguous series after rename.
+  const candidates = shown.filter(layer => sequence(layer).length > 1);
+  const initial = shown.find(layer => layer.name.trim() === preset.name)
+    ?? (candidates.length === 1 ? candidates[0] : shown[0]) ?? layers[0];
+  const first = old?.paths[0] ?? initial.path;
+  const series = sequence(layers.find(l => l.path === first)!)
+    .sort((a,b) => a.n - b.n).map(entry => entry.path);
   const start = series.indexOf(first);
   let paths = start < 0 ? [] : [...series.slice(start), ...series.slice(0, start)];
   if (kind === "talk" && old) paths = old.paths;

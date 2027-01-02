@@ -63,6 +63,19 @@ test("PNG folder picker creates switchable presets and restores a layered pose",
     await page.getByRole("button", { name: "セリフ", exact: true }).click();
     await page.getByRole("button", { name: "全員を追加" }).click();
     await expect(page.locator("[data-production-character]")).toHaveCount(1);
+    await page.route("**/api/wav", route => route.fulfill({
+      json: { samples: 8000, sample_rate: 8000, duration_seconds: 1, source_identity: "1:2:3:4:5" },
+    }));
+    await page.locator("#production-wav-path-advanced summary").click();
+    for (const name of ["最初", "次"]) {
+      await page.locator("#production-wav-path").fill(join(folder, name + ".wav"));
+      await page.getByRole("button", { name: "WAVを登録", exact: true }).click();
+    }
+    const rows = page.locator("[data-production-wav-id] td:first-child button");
+    await rows.first().click();
+    await rows.nth(1).click({ modifiers: ["Shift"] });
+    await page.getByRole("button", { name: "一括変更", exact: true }).click();
+    await expect(page.getByLabel("一括変更の項目").locator('option[value="lip"]')).toBeDisabled();
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

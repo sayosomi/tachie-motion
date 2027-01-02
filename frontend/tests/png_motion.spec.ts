@@ -35,6 +35,23 @@ test("numbered PNGs sort numerically, including full-width digits, and invalid r
   }
 });
 
+test("fixed background remains visible when suggesting a sequence for a layered preset", () => {
+  const layers: Layer[] = ["00影", "歩く1", "歩く2", "歩く3"].map((name, i) => ({
+    path: String(i), name, visible: i === 0, kind: "pixel", bbox: [0, 0, 16, 16], effective_visible: i === 0,
+  }));
+  const poses = pngPresets(layers);
+  const preset = poses.items[1];
+  preset.base[0].visible = true;
+  for (const name of ["歩く1", "歩行中"]) {
+    for (const kind of ["loop", "talk"] as const) {
+      const motion = suggestMotion(kind, { ...preset, name }, layers);
+      expect(motion.paths).toEqual(kind === "loop" ? ["1", "2", "3"] : ["1", "2"]);
+      const item = setPngMotion(poses, preset.id, motion).items[1];
+      expect(item.base.filter(s => s.visible).map(s => s.path)).toEqual(["0", "1"]);
+    }
+  }
+});
+
 test("edit and play a loop, restore a rhythmic talk preset and use it without LAB", async ({ page }) => {
   const folder = await mkdtemp(join(tmpdir(), "motion-"));
   const button = (name: string) => page.getByRole("button", { name, exact: true });

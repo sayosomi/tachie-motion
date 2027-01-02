@@ -37,6 +37,15 @@ class PngFolderTests(unittest.TestCase):
         extra.paste((0, 255, 0, 128), (16, 8, 32, 24))
         extra.save(self.folder / "リボン.png")
 
+    def test_mixed_width_digits_keep_default_and_stacking_in_numeric_order(self):
+        self.first.rename(self.folder / "ポーズ２.PNG")
+        for name in ("ポーズ１", "ポーズ3", "ポーズ１１", "ポーズ９"):
+            Image.new("RGBA", (64, 48), "blue").save(self.folder / (name + ".png"))
+        layers = describe_psd(self.path, include_preview=False)["layers"]
+        self.assertEqual([layer["name"] for layer in layers],
+                         ["ポーズ１", "ポーズ２", "ポーズ3", "ポーズ９", "ポーズ10", "ポーズ１１", "リボン"])
+        self.assertEqual([layer["name"] for layer in layers if layer["visible"]], ["ポーズ１"])
+
     def test_order_visibility_and_alpha_in_both_preview_paths(self):
         (self.folder / "._foo.png").touch()
         (self.folder / "readme.txt").touch()
